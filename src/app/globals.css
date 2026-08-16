@@ -1,0 +1,270 @@
+/* ────────────────────────────────────────────────────────────
+   Chinese Practice — kiểu dáng chung
+
+   LƯU Ý KHI CHÉP FILE NÀY VÀO DỰ ÁN:
+   Dòng đầu tiên bên dưới dành cho Tailwind phiên bản 4 (bản mới nhất).
+   Mở file globals.css mà create-next-app đã tạo sẵn để kiểm tra:
+
+   - Nếu file đó bắt đầu bằng  @import "tailwindcss";
+     → chép nguyên file này đè lên, không cần sửa gì.
+
+   - Nếu file đó bắt đầu bằng ba dòng  @tailwind base; @tailwind components;
+     @tailwind utilities;  (Tailwind phiên bản 3)
+     → giữ nguyên ba dòng đó, rồi chép phần từ dấu mốc "PHẦN RIÊNG"
+       bên dưới xuống cuối file.
+   ──────────────────────────────────────────────────────────── */
+
+@import "tailwindcss";
+
+/* ═══════════════ PHẦN RIÊNG CỦA DỰ ÁN ═══════════════ */
+
+:root {
+  /* ───── Nền và chữ ───── */
+  --cp-bg: #fdf6e6;
+  --cp-surface: #ffffff;
+  --cp-border: #f0e3c6;
+  --cp-border-strong: #e4d2ab;
+  --cp-text: #3a2e1c;
+  --cp-text-muted: #8a7a5f;
+
+  /* ───── Thanh trên cùng ───── */
+  --cp-header-from: #fcc63f;
+  --cp-header-to: #fbd968;
+  --cp-header-text: #4a3813;
+
+  /* ───── Màu nhấn chính (nút, liên kết) ─────
+     Cam đất đậm để chữ trắng trên nút vẫn đọc rõ. Vàng của thanh trên
+     cùng quá sáng, đặt chữ trắng lên là gần như không đọc được. */
+  --cp-primary: #c2500d;
+  --cp-primary-hover: #a2410a;
+  --cp-primary-soft: #fdeee1;
+
+  /* ───── Bài đã làm xong ───── */
+  --cp-success: #15803d;
+  --cp-success-soft: #e4f6ea;
+
+  /* ───── Cảnh báo, sắp hết giờ ───── */
+  --cp-warn: #a16207;
+  --cp-warn-soft: #fdf3d5;
+
+  /* ───── Sai, xóa ───── */
+  --cp-danger: #b91c1c;
+  --cp-danger-soft: #fdeaea;
+
+  --cp-shadow: 0 1px 2px rgba(94, 66, 20, 0.05),
+    0 4px 16px rgba(94, 66, 20, 0.06);
+}
+
+html,
+body {
+  background-color: var(--cp-bg);
+  color: var(--cp-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-family:
+    "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue",
+    Arial, "Noto Sans", "Noto Sans SC", sans-serif;
+
+  /* Hoa văn nền: chữ Hán rải đều, cỡ nhỏ, rất mờ, để thẳng.
+     Vẽ bằng SVG nhúng thẳng vào CSS nên không phải tải thêm file ảnh nào.
+
+     Hai lớp có kích thước ô lặp khác nhau (480 và 325) chồng lên nhau — nếu
+     chỉ dùng một lớp, cuộn trang xuống là nhận ra ngay quy luật lặp thành ô
+     vuông đều tăm tắp.
+
+     Các chữ đặt theo lưới rồi lệch ngẫu nhiên trong ô của mình, nhờ vậy trải
+     đều chứ không chỗ chụm chỗ trống.
+
+     Muốn thưa hơn nữa: tăng hai số 480 và 325 (giữ nguyên số chữ).
+     Muốn mờ hơn: giảm hai số fill-opacity. */
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27480%27%20height%3D%27480%27%20viewBox%3D%270%200%20480%20480%27%3E%3Cg%20fill%3D%27%23d8bf8a%27%20fill-opacity%3D%270.30%27%20font-family%3D%27serif%27%3E%3Ctext%20x%3D%2747.8%27%20y%3D%2793.3%27%20font-size%3D%2730%27%3E%E8%80%81%3C%2Ftext%3E%3Ctext%20x%3D%27191.1%27%20y%3D%2770.5%27%20font-size%3D%2722%27%3E%E5%A4%A9%3C%2Ftext%3E%3Ctext%20x%3D%27264.2%27%20y%3D%2760.2%27%20font-size%3D%2722%27%3E%E5%96%9D%3C%2Ftext%3E%3Ctext%20x%3D%27417.3%27%20y%3D%2765.8%27%20font-size%3D%2719%27%3E%E6%B1%89%3C%2Ftext%3E%3Ctext%20x%3D%2759.1%27%20y%3D%27211.9%27%20font-size%3D%2722%27%3E%E8%80%81%3C%2Ftext%3E%3Ctext%20x%3D%27140.4%27%20y%3D%27214.8%27%20font-size%3D%2719%27%3E%E6%96%87%3C%2Ftext%3E%3Ctext%20x%3D%27309.4%27%20y%3D%27181.6%27%20font-size%3D%2719%27%3E%E5%90%83%3C%2Ftext%3E%3Ctext%20x%3D%27412.3%27%20y%3D%27200.4%27%20font-size%3D%2722%27%3E%E5%8E%BB%3C%2Ftext%3E%3Ctext%20x%3D%2761.7%27%20y%3D%27309.4%27%20font-size%3D%2719%27%3E%E6%97%A5%3C%2Ftext%3E%3Ctext%20x%3D%27203.8%27%20y%3D%27341.7%27%20font-size%3D%2730%27%3E%E6%9C%89%3C%2Ftext%3E%3Ctext%20x%3D%27304.7%27%20y%3D%27300.9%27%20font-size%3D%2719%27%3E%E5%A4%9A%3C%2Ftext%3E%3Ctext%20x%3D%27380.0%27%20y%3D%27315.8%27%20font-size%3D%2726%27%3E%E4%B8%8B%3C%2Ftext%3E%3Ctext%20x%3D%2725.1%27%20y%3D%27419.5%27%20font-size%3D%2730%27%3E%E8%AF%AD%3C%2Ftext%3E%3Ctext%20x%3D%27193.9%27%20y%3D%27402.0%27%20font-size%3D%2719%27%3E%E6%96%87%3C%2Ftext%3E%3Ctext%20x%3D%27289.0%27%20y%3D%27460.8%27%20font-size%3D%2719%27%3E%E4%B8%8A%3C%2Ftext%3E%3Ctext%20x%3D%27382.8%27%20y%3D%27439.8%27%20font-size%3D%2730%27%3E%E8%AF%BB%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E"),
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27325%27%20height%3D%27325%27%20viewBox%3D%270%200%20325%20325%27%3E%3Cg%20fill%3D%27%23dfc99a%27%20fill-opacity%3D%270.26%27%20font-family%3D%27serif%27%3E%3Ctext%20x%3D%2736.9%27%20y%3D%2783.7%27%20font-size%3D%2714%27%3E%E9%97%B4%3C%2Ftext%3E%3Ctext%20x%3D%27155.0%27%20y%3D%2756.5%27%20font-size%3D%2714%27%3E%E5%9C%A8%3C%2Ftext%3E%3Ctext%20x%3D%27290.9%27%20y%3D%2743.5%27%20font-size%3D%2714%27%3E%E4%B9%A6%3C%2Ftext%3E%3Ctext%20x%3D%2729.6%27%20y%3D%27165.2%27%20font-size%3D%2718%27%3E%E8%80%81%3C%2Ftext%3E%3Ctext%20x%3D%27179.2%27%20y%3D%27175.6%27%20font-size%3D%2716%27%3E%E6%97%A5%3C%2Ftext%3E%3Ctext%20x%3D%27244.8%27%20y%3D%27199.2%27%20font-size%3D%2718%27%3E%E5%A4%9A%3C%2Ftext%3E%3Ctext%20x%3D%2763.0%27%20y%3D%27291.1%27%20font-size%3D%2716%27%3E%E4%B8%8B%3C%2Ftext%3E%3Ctext%20x%3D%27155.8%27%20y%3D%27284.0%27%20font-size%3D%2718%27%3E%E7%81%AB%3C%2Ftext%3E%3Ctext%20x%3D%27249.5%27%20y%3D%27295.2%27%20font-size%3D%2716%27%3E%E5%AE%B6%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  background-attachment: fixed;
+}
+
+/* Chữ Hán và phiên âm cần font riêng để hiển thị đủ dấu thanh.
+   Không có dòng này thì ǎ ě ǐ ǒ ǔ có thể hiện thành ô vuông trên
+   một số máy Windows. */
+.cn,
+.pinyin {
+  font-family:
+    "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB",
+    sans-serif;
+}
+
+.pinyin {
+  letter-spacing: 0.01em;
+}
+
+/* ───────── Các lớp dùng lại nhiều ───────── */
+
+.cp-card {
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  border-radius: 14px;
+  box-shadow: var(--cp-shadow);
+}
+
+/* Thanh trên cùng */
+.cp-header {
+  background: linear-gradient(
+    100deg,
+    var(--cp-header-from) 0%,
+    var(--cp-header-to) 100%
+  );
+  color: var(--cp-header-text);
+  border-bottom: 1px solid rgba(150, 110, 30, 0.18);
+}
+
+.cp-header a,
+.cp-header button {
+  color: inherit;
+}
+
+/* Nút tài khoản trên nền vàng */
+.cp-header-btn {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.875rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: background-color 0.12s;
+  cursor: pointer;
+}
+.cp-header-btn:hover {
+  background: #fff;
+}
+
+.cp-input {
+  width: 100%;
+  border: 1px solid var(--cp-border-strong);
+  border-radius: 9px;
+  background: var(--cp-surface);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.938rem;
+  color: var(--cp-text);
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.cp-input:focus {
+  border-color: var(--cp-primary);
+  box-shadow: 0 0 0 3px var(--cp-primary-soft);
+}
+
+.cp-input:disabled {
+  background: #faf6ec;
+  color: var(--cp-text-muted);
+}
+
+.cp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 9px;
+  padding: 0.55rem 1rem;
+  font-size: 0.938rem;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.12s, border-color 0.12s, opacity 0.12s;
+  white-space: nowrap;
+}
+
+.cp-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cp-btn-primary {
+  background: var(--cp-primary);
+  color: #fff;
+}
+.cp-btn-primary:hover:not(:disabled) {
+  background: var(--cp-primary-hover);
+}
+
+.cp-btn-ghost {
+  background: var(--cp-surface);
+  border-color: var(--cp-border-strong);
+  color: var(--cp-text);
+}
+.cp-btn-ghost:hover:not(:disabled) {
+  background: #fdf6e6;
+  border-color: var(--cp-primary);
+}
+
+.cp-btn-danger {
+  background: var(--cp-danger);
+  color: #fff;
+}
+.cp-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+/* Thanh cuộn mảnh cho các cột mục lục, danh sách */
+.cp-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #ddcaa2 transparent;
+}
+.cp-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.cp-scroll::-webkit-scrollbar-thumb {
+  background: #ddcaa2;
+  border-radius: 4px;
+}
+.cp-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Thanh chạy của trình phát âm thanh. Trình duyệt mỗi hãng vẽ một kiểu
+   khác nhau nên phải tự tạo lại cho đồng nhất. */
+.cp-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--cp-primary) 0%,
+    var(--cp-primary) var(--cp-progress, 0%),
+    #ecdcbb var(--cp-progress, 0%),
+    #ecdcbb 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.cp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--cp-primary);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.cp-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--cp-primary);
+  border: 2px solid #fff;
+}
+
+/* Các cột hai bên trong màn hình học và màn hình soạn giáo trình.
+   Nền trắng đục để tách khỏi hoa văn nền, đọc đỡ rối mắt. */
+.cp-panel {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(2px);
+}

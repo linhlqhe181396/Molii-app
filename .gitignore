@@ -1,0 +1,53 @@
+# ─────────────────────────────────────────────────────────────
+# Chinese Practice — những thứ KHÔNG đưa lên Git
+# ─────────────────────────────────────────────────────────────
+
+# ───── Thư viện và bản dựng: máy nào cũng tự tạo lại được ─────
+/node_modules
+/.next
+/out
+/build
+/.turbo
+*.tsbuildinfo
+next-env.d.ts
+
+# ───── Mã Prisma tự sinh ─────
+# Thư mục này do lệnh `npx prisma generate` tạo ra. Đưa lên Git chỉ tổ
+# xung đột liên tục, mà máy nào cũng phải chạy lệnh đó rồi.
+/src/generated
+
+# ───── BÍ MẬT — tuyệt đối không đưa lên ─────
+# Chứa SESSION_SECRET, tức chìa khóa bảo vệ phiên đăng nhập của cả hệ thống.
+.env
+.env.*
+!.env.example
+
+# ───── DỮ LIỆU THẬT — không đưa lên ─────
+# Cơ sở dữ liệu: tài khoản, mật khẩu đã mã hóa, mục lục, đáp án.
+/prisma/*.db
+/prisma/*.db-journal
+/prisma/*.db-wal
+/prisma/*.db-shm
+
+# File giáo trình, âm thanh, ảnh, logo. Nặng vài trăm MB và là tài sản
+# riêng, không nên nằm trên máy chủ của người khác.
+/data
+
+# File worker của trình đọc PDF — do `npm install` chép ra từ node_modules
+/public/pdf.worker*.mjs
+/public/pdf.worker*.js
+
+# ───── Linh tinh của hệ điều hành và trình soạn thảo ─────
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Co so du lieu SQLite - o bat ky dau
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

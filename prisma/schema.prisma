@@ -1,0 +1,416 @@
+// Chinese Practice — Lược đồ cơ sở dữ liệu
+// Xem giải thích chi tiết trong tài liệu "Thiết kế cơ sở dữ liệu".
+//
+// LƯU Ý VỀ JSON: SQLite không có kiểu JSON riêng, nên mọi cột JSON ở đây
+// khai báo là String. Dùng hàm parseJson/stringifyJson trong src/lib/json.ts
+// để đọc/ghi, đừng gọi JSON.parse trực tiếp rải rác khắp nơi.
+
+// Prisma 7 dùng bộ sinh mã "prisma-client" (bản cũ "prisma-client-js" đã bỏ).
+// Khác biệt: mã kết nối không còn tự nằm trong node_modules nữa mà được sinh
+// ra ở thư mục chỉ định bên dưới, nên bắt buộc phải khai báo "output".
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Cũng từ Prisma 7, đường dẫn cơ sở dữ liệu chuyển sang file prisma.config.ts
+// ở thư mục gốc dự án. Ở đây chỉ khai báo loại cơ sở dữ liệu.
+datasource db {
+  provider = "sqlite"
+}
+
+// ─────────────────────────────────────────────────────────────
+// NGƯỜI DÙNG VÀ LỚP HỌC
+// ─────────────────────────────────────────────────────────────
+
+model Class {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  students    User[]
+  assignments Assignment[]
+}
+
+model User {
+  /// role: 'admin' | 'student'
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  role         String
+  displayName  String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  // Học viên thuộc tối đa 1 lớp tại 1 thời điểm (quy tắc số 3).
+  // Vì vậy không cần bảng trung gian.
+  classId Int?
+  class   Class? @relation(fields: [classId], references: [id], onDelete: SetNull)
+
+  createdById  Int?
+  createdBy    User?  @relation("UserCreator", fields: [createdById], references: [id])
+  createdUsers User[] @relation("UserCreator")
+
+  attempts            Attempt[]
+  annotations         Annotation[]
+  progress            StudentBookProgress[]
+  assignedItems       StudentAssignedItem[]
+  assignmentTargets   AssignmentTarget[]
+  drafts              AnswerDraft[]
+  assignmentsAuthored Assignment[]          @relation("AssignmentAuthor")
+
+  @@index([classId])
+  @@index([role])
+}
+
+// ─────────────────────────────────────────────────────────────
+// GIÁO TRÌNH, MỤC LỤC, FILE ĐÍNH KÈM
+// ─────────────────────────────────────────────────────────────
+
+model Book {
+  id          Int       @id @default(autoincrement())
+  title       String
+  pdfPath     String
+  pageCount   Int
+  lessonCount Int?
+  publisher   String?
+  isbn        String?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  // Xóa mềm. Khác null = học viên không còn thấy giáo trình này,
+  // nhưng thống kê cũ vẫn nguyên vẹn (quy tắc số 22).
+  deletedAt DateTime?
+
+  coverAssetId Int?
+  coverAsset   MediaAsset? @relation("BookCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
+
+  tocEntries  TocEntry[]
+  pages       TocEntryPage[]
+  blocks      ExerciseBlock[]
+  assets      MediaAsset[]          @relation("BookAssets")
+  assignments Assignment[]
+  progress    StudentBookProgress[]
+  annotations Annotation[]
+
+  @@index([deletedAt])
+}
+
+model TocEntry {
+  id        Int    @id @default(autoincrement())
+  bookId    Int
+  book      Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  title     String
+  sortOrder Int    @default(0)
+
+  // Chỉ 2 cấp: parentId = null là đầu mục cha.
+  parentId Int?
+  parent   TocEntry?  @relation("TocTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children TocEntry[] @relation("TocTree")
+
+  pages    TocEntryPage[]
+  blocks   ExerciseBlock[]
+  progress StudentBookProgress[]
+
+  @@index([bookId, parentId, sortOrder])
+}
+
+model TocEntryPage {
+  id         Int      @id @default(autoincrement())
+  tocEntryId Int
+  tocEntry   TocEntry @relation(fields: [tocEntryId], references: [id], onDelete: Cascade)
+  bookId     Int
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  pageNumber Int
+  sortOrder  Int      @default(0)
+
+  // Quy tắc số 6: một trang chỉ thuộc tối đa 1 đầu mục.
+  // Ràng buộc đặt ở tầng cơ sở dữ liệu để không thể vi phạm dù code có sai.
+  @@unique([bookId, pageNumber])
+  @@index([tocEntryId, sortOrder])
+}
+
+model MediaAsset {
+  /// kind: 'audio' | 'image' | 'cover'
+  id           Int      @id @default(autoincrement())
+  kind         String
+  filePath     String
+  originalName String?
+  mimeType     String?
+  bytes        Int?
+  createdAt    DateTime @default(now())
+
+  bookId Int?
+  book   Book? @relation("BookAssets", fields: [bookId], references: [id], onDelete: Cascade)
+
+  coverOf Book[] @relation("BookCover")
+
+  @@index([bookId, kind])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Ô BÀI TẬP
+// ─────────────────────────────────────────────────────────────
+
+model ExerciseBlock {
+  id         Int      @id @default(autoincrement())
+  bookId     Int
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  tocEntryId Int
+  tocEntry   TocEntry @relation(fields: [tocEntryId], references: [id], onDelete: Cascade)
+
+  /// 1..8
+  blockType Int
+  heading   String?
+
+  /// 'chen' (tách nội dung làm đôi) | 'de' (đè lên trang)
+  placement  String
+  anchorPage Int
+
+  /// Dùng cho placement = 'chen': vị trí trong dải cuộn
+  flowOrder Int?
+
+  /// Dùng cho placement = 'de': vị trí theo PHẦN TRĂM, không phải pixel,
+  /// để ô bài tập không lệch khi phóng to/thu nhỏ.
+  posXPct  Float?
+  posYPct  Float?
+  widthPct Float?
+
+  /// Đề bài — ĐƯỢC PHÉP gửi về trình duyệt
+  contentJson String
+
+  /// Đáp án — KHÔNG BAO GIỜ gửi về trình duyệt khi học viên đang làm bài
+  answerKeyJson String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  groupBlocks  AssignmentGroupBlock[]
+  attemptBlocks AttemptBlock[]
+  drafts       AnswerDraft[]
+
+  @@index([tocEntryId, anchorPage, flowOrder])
+  @@index([bookId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// GIAO BÀI TẬP
+// ─────────────────────────────────────────────────────────────
+
+model Assignment {
+  id         Int       @id @default(autoincrement())
+  classId    Int
+  class      Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  bookId     Int
+  book       Book      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  title      String
+  assignedAt DateTime  @default(now())
+  deadline   DateTime?
+  createdAt  DateTime  @default(now())
+
+  createdById Int
+  createdBy   User @relation("AssignmentAuthor", fields: [createdById], references: [id])
+
+  targets AssignmentTarget[]
+  groups  AssignmentGroup[]
+
+  @@index([classId, assignedAt])
+}
+
+model AssignmentTarget {
+  assignmentId Int
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentId    Int
+  student      User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, studentId])
+  @@index([studentId])
+}
+
+/// Mỗi lần admin bấm "Thêm bài" sinh ra một nhóm.
+/// Các ô bài tập trong cùng nhóm dùng CHUNG một đồng hồ đếm ngược.
+model AssignmentGroup {
+  id           Int        @id @default(autoincrement())
+  assignmentId Int
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  /// null = KHÔNG giới hạn thời gian (không phải 0)
+  timeLimitSeconds Int?
+
+  /// null = làm bao nhiêu lần cũng được
+  maxAttempts Int?
+
+  sortOrder Int @default(0)
+
+  blocks   AssignmentGroupBlock[]
+  attempts Attempt[]
+
+  @@index([assignmentId])
+}
+
+/// Đề bài ĐÃ ĐÓNG BĂNG tại thời điểm giao (quy tắc số 21).
+/// Admin sửa hay xóa ô bài tập gốc về sau cũng không ảnh hưởng tới đây.
+model AssignmentGroupBlock {
+  id      Int             @id @default(autoincrement())
+  groupId Int
+  group   AssignmentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  /// Chỉ dùng để điều hướng "mở giáo trình tại đúng vị trí".
+  /// Null nếu ô gốc đã bị xóa — đề bài vẫn đọc được từ bản đóng băng.
+  sourceBlockId Int?
+  sourceBlock   ExerciseBlock? @relation(fields: [sourceBlockId], references: [id], onDelete: SetNull)
+
+  blockType              Int
+  frozenContentJson      String
+  frozenAnswerKeyJson    String?
+  sortOrder              Int     @default(0)
+
+  assignedItems StudentAssignedItem[]
+  attemptBlocks AttemptBlock[]
+
+  @@index([groupId, sortOrder])
+}
+
+/// Một dòng trong danh sách "Bài tập được giao" của một học viên.
+model StudentAssignedItem {
+  id           Int                  @id @default(autoincrement())
+  studentId    Int
+  student      User                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  groupBlockId Int
+  groupBlock   AssignmentGroupBlock @relation(fields: [groupBlockId], references: [id], onDelete: Cascade)
+
+  addedAt      DateTime  @default(now())
+  attemptsUsed Int       @default(0)
+
+  /// Khác null → hiển thị màu xanh
+  completedAt DateTime?
+
+  /// Khác null → không hiện trong danh sách nữa.
+  /// Đánh dấu chứ KHÔNG xóa, để thống kê giáo viên còn nguyên (quy tắc số 12).
+  removedAt     DateTime?
+  /// 'cap30' | 'max_attempts' | 'deadline'
+  removedReason String?
+
+  @@unique([studentId, groupBlockId])
+  @@index([studentId, removedAt, addedAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// LƯỢT LÀM BÀI
+// ─────────────────────────────────────────────────────────────
+
+model Attempt {
+  id        Int  @id @default(autoincrement())
+  studentId Int
+  student   User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  /// 'assigned' | 'free'
+  mode String
+
+  groupId Int?
+  group   AssignmentGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  /// Do MÁY CHỦ ghi, không nhận từ trình duyệt (quy tắc số 23)
+  startedAt DateTime  @default(now())
+  expiresAt DateTime?
+
+  submittedAt DateTime?
+  /// 'submit' | 'timeout' | 'reset' | 'abandoned'
+  endReason       String?
+  durationSeconds Int?
+
+  /// true khi mode = 'assigned'
+  countsToStats Boolean @default(false)
+
+  blocks AttemptBlock[]
+
+  @@index([studentId, groupId])
+  @@index([expiresAt, submittedAt])
+}
+
+model AttemptBlock {
+  id        Int     @id @default(autoincrement())
+  attemptId Int
+  attempt   Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  /// Luôn điền khi ô gốc còn tồn tại — nhờ đó truy vấn "điểm cao nhất"
+  /// gộp được cả chế độ giao lẫn chế độ tự do bằng một câu lệnh.
+  exerciseBlockId Int?
+  exerciseBlock   ExerciseBlock? @relation(fields: [exerciseBlockId], references: [id], onDelete: SetNull)
+
+  /// Chỉ có khi làm bài được giao
+  groupBlockId Int?
+  groupBlock   AssignmentGroupBlock? @relation(fields: [groupBlockId], references: [id], onDelete: SetNull)
+
+  answersJson  String
+  correctCount Int?
+  totalCount   Int?
+  gradedAt     DateTime?
+
+  @@index([exerciseBlockId])
+  @@index([attemptId])
+}
+
+/// Tự động lưu 1 phút/lần (quy tắc số 20).
+/// Là nguồn dữ liệu để chấm những lượt bị bỏ dở vì mất mạng.
+model AnswerDraft {
+  id              Int           @id @default(autoincrement())
+  studentId       Int
+  student         User          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  exerciseBlockId Int
+  exerciseBlock   ExerciseBlock @relation(fields: [exerciseBlockId], references: [id], onDelete: Cascade)
+
+  /// 0 = làm tự do (không thuộc lượt giao nào).
+  /// Dùng số 0 thay vì null vì SQLite coi mọi giá trị null là khác nhau,
+  /// nên ràng buộc duy nhất bên dưới sẽ không có tác dụng nếu để null.
+  attemptKey Int @default(0)
+
+  answersJson String
+  updatedAt   DateTime @updatedAt
+
+  @@unique([studentId, exerciseBlockId, attemptKey])
+}
+
+// ─────────────────────────────────────────────────────────────
+// GHI CHÚ VÀ TIẾN ĐỘ
+// ─────────────────────────────────────────────────────────────
+
+model Annotation {
+  id        Int  @id @default(autoincrement())
+  studentId Int
+  student   User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  bookId    Int
+  book      Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  pageNumber Int
+  /// 'highlight' | 'note'
+  kind String
+
+  /// Toạ độ vùng bôi đen / vị trí note, lưu theo phần trăm
+  anchorJson String
+
+  /// Chữ đã bôi đen — lưới an toàn để dò lại vị trí nếu toạ độ hỏng
+  textSnapshot String?
+
+  body      String?
+  color     String?
+  fontSize  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId, bookId, pageNumber])
+}
+
+model StudentBookProgress {
+  studentId Int
+  student   User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  bookId    Int
+  book      Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  lastTocEntryId Int?
+  lastTocEntry   TocEntry? @relation(fields: [lastTocEntryId], references: [id], onDelete: SetNull)
+
+  updatedAt DateTime @updatedAt
+
+  @@id([studentId, bookId])
+}
