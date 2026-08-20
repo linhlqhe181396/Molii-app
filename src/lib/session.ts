@@ -10,6 +10,7 @@
 
 import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
+import { isRole, type Role } from "./roles";
 
 export const SESSION_COOKIE = "cp_session";
 
@@ -19,7 +20,7 @@ const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 export interface SessionPayload {
   userId: number;
   username: string;
-  role: "admin" | "student";
+  role: Role;
 }
 
 function getSecretKey(): Uint8Array {
@@ -51,9 +52,7 @@ export async function verifySession(
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
     const { userId, username, role } = payload as unknown as SessionPayload;
-    if (typeof userId !== "number" || (role !== "admin" && role !== "student")) {
-      return null;
-    }
+    if (typeof userId !== "number" || !isRole(role)) return null;
     return { userId, username, role };
   } catch {
     return null;

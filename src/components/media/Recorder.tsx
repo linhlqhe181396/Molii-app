@@ -12,7 +12,17 @@ import { useEffect, useRef, useState } from "react";
  * Phần AI chấm phát âm chưa làm. Khi làm, chỗ nối là hàm onRecorded bên
  * dưới: gửi tạm bản ghi lên dịch vụ chấm rồi xóa ngay sau khi có kết quả.
  */
-export default function Recorder() {
+interface Props {
+  /**
+   * Bản gọn: nút tròn và chữ nằm chung một hàng, không xuống dòng.
+   *
+   * Dùng ở dạng "Nghe và nhắc lại" — mỗi thẻ chỉ rộng chừng 170 điểm ảnh nên
+   * từng chục điểm ảnh chiều cao đều đáng kể.
+   */
+  compact?: boolean;
+}
+
+export default function Recorder({ compact }: Props = {}) {
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const urlRef = useRef<string | null>(null);
@@ -32,6 +42,22 @@ export default function Recorder() {
 
   async function start() {
     setError(null);
+
+    // Trình duyệt CHỈ cho dùng micro trên trang https, hoặc trên localhost.
+    // Học viên mở bằng địa chỉ IP trong mạng nội bộ (http://192.168…) thì
+    // navigator.mediaDevices không tồn tại — không phải chuyện xin quyền,
+    // mà là trình duyệt không đưa ra chức năng đó ngay từ đầu. Nói thẳng ra
+    // như vậy, chứ báo "kiểm tra quyền truy cập" là bắt người ta đi tìm một
+    // ô cài đặt không hề tồn tại.
+    if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+      setError(
+        "Trình duyệt chỉ cho ghi âm khi trang chạy bằng https (hoặc mở ngay " +
+          "trên máy chủ). Đang mở bằng địa chỉ IP thường nên không ghi âm " +
+          "được — xem mục ghi âm trong hướng dẫn chạy trong mạng.",
+      );
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
@@ -64,14 +90,15 @@ export default function Recorder() {
   }
 
   return (
-    <div>
+    <div className={compact ? "min-w-0 flex-1" : undefined}>
       <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={recording ? stop : start}
           title={recording ? "Dừng ghi" : "Ghi âm"}
           className={[
-            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition",
+            "flex shrink-0 items-center justify-center rounded-full text-white transition",
+            compact ? "h-7 w-7" : "h-8 w-8",
             recording
               ? "animate-pulse bg-[var(--cp-danger)]"
               : "bg-[var(--cp-text-muted)] hover:bg-[var(--cp-text)]",
@@ -85,10 +112,14 @@ export default function Recorder() {
         </button>
 
         {playbackUrl ? (
-          <audio controls src={playbackUrl} className="h-8 min-w-0 flex-1" />
+          <audio
+            controls
+            src={playbackUrl}
+            className={compact ? "h-7 min-w-0 flex-1" : "h-8 min-w-0 flex-1"}
+          />
         ) : (
           <span className="text-[11px] text-[var(--cp-text-muted)]">
-            {recording ? "Đang ghi…" : "Chưa ghi âm"}
+            {recording ? "Đang ghi…" : compact ? "Ghi âm" : "Chưa ghi âm"}
           </span>
         )}
       </div>

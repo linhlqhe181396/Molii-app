@@ -268,3 +268,20 @@ body {
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(2px);
 }
+
+/* Nháy sáng chấm ghi chú hoặc vệt bôi khi bấm vào nó ở cột bên phải.
+   Không có hiệu ứng này thì cuộn tới nơi rồi vẫn phải căng mắt tìm xem
+   cái vừa bấm nằm chỗ nào giữa một trang đầy chữ. */
+@keyframes cp-annot-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(194, 80, 13, 0);
+  }
+  30% {
+    box-shadow: 0 0 0 8px rgba(194, 80, 13, 0.45);
+  }
+}
+
+.cp-annot-flash {
+  animation: cp-annot-flash 0.8s ease-in-out 2;
+}

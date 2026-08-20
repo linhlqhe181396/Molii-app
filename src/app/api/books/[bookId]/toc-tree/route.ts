@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth";
+import { db } from "@/lib/db";
 import { getPageOwners, getTocTree } from "@/lib/toc";
 
 /**
@@ -23,7 +24,15 @@ export async function GET(
     return NextResponse.json({ error: "Mã giáo trình sai" }, { status: 400 });
   }
 
-  const [tree, owners] = await Promise.all([getTocTree(id), getPageOwners(id)]);
+  const [tree, owners, cuts] = await Promise.all([
+    getTocTree(id),
+    getPageOwners(id),
+    db.pageCut.findMany({
+      where: { bookId: id },
+      orderBy: [{ pageNumber: "asc" }, { fromPct: "asc" }],
+      select: { id: true, pageNumber: true, fromPct: true, toPct: true },
+    }),
+  ]);
 
-  return NextResponse.json({ tree, owners });
+  return NextResponse.json({ tree, owners, cuts });
 }

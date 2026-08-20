@@ -110,7 +110,7 @@ export default function BlockCard({
           {BLOCK_TYPE_NAMES[block.blockType]}
         </span>
         <span className="rounded bg-[#f6ecd6] px-1.5 py-0.5 text-[11px] text-[var(--cp-text-muted)]">
-          {block.placement === "chen" ? "chèn" : "đè"} · trang {block.anchorPage}
+          {block.placement === "chen" ? "chèn" : "đè"}
         </span>
 
         {dirty && (

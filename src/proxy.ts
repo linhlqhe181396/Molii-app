@@ -9,6 +9,7 @@
 // requireUser / requireAdmin. Không bao giờ chỉ dựa vào file này.
 
 import { NextRequest, NextResponse } from "next/server";
+import { CAN, homeFor } from "./lib/roles";
 import { SESSION_COOKIE, verifySession } from "./lib/session";
 
 /** Những đường dẫn ai cũng vào được. */
@@ -28,8 +29,7 @@ export async function proxy(request: NextRequest) {
 
   // Đã đăng nhập mà vào trang login → đẩy về trang chủ tương ứng
   if (session && pathname === "/login") {
-    const target = session.role === "admin" ? "/admin" : "/home";
-    return NextResponse.redirect(new URL(target, request.url));
+    return NextResponse.redirect(new URL(homeFor(session.role), request.url));
   }
 
   if (isPublic(pathname)) {
@@ -46,9 +46,17 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // Học viên không được vào khu vực admin
-  if (pathname.startsWith("/admin") && session.role !== "admin") {
+  // Học viên không được vào khu vực quản trị. Quản lý thì vào được, vì quản
+  // lý có mọi quyền của quản trị viên.
+  if (pathname.startsWith("/admin") && !CAN.enterAdminArea(session.role)) {
     return NextResponse.redirect(new URL("/home", request.url));
+  }
+
+  // Khu vực quản lý chỉ dành cho đúng một người
+  if (pathname.startsWith("/manager") && !CAN.enterManagerArea(session.role)) {
+    return NextResponse.redirect(
+      new URL(CAN.enterAdminArea(session.role) ? "/admin" : "/home", request.url),
+    );
   }
 
   return NextResponse.next();
@@ -58,7 +66,13 @@ export const config = {
   // Bỏ qua file tĩnh của Next và file worker của trình đọc PDF.
   // Riêng thư mục /uploads VẪN đi qua đây, vì đó là tài liệu của lớp học —
   // không nên để người ngoài tải về chỉ vì đoán đúng đường dẫn.
+  //
+  // ĐƯỜNG DẪN TẢI FILE LÊN CŨNG PHẢI BỎ QUA. Lớp chặn này chạy trước mọi
+  // yêu cầu, và với yêu cầu mang theo cả một file mấy chục MB thì nó phải
+  // cầm giữ dòng dữ liệu đó để chuyển tiếp — đủ để file ghi ra bị cắt cụt
+  // hoặc hỏng cấu trúc. Không có nó ở đây cũng không mất an toàn: hàm xử lý
+  // trong /api/books/file vẫn tự kiểm tra quyền quản trị ngay dòng đầu tiên.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|pdf.worker.min.mjs).*)",
+    "/((?!_next/static|_next/image|favicon.ico|pdf.worker.min.mjs|api/books/file).*)",
   ],
 };

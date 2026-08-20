@@ -45,9 +45,3 @@ npm-debug.log*
 .vscode/*
 !.vscode/extensions.json
 .idea
-
-# Co so du lieu SQLite - o bat ky dau
-*.db
-*.db-journal
-*.db-wal
-*.db-shm

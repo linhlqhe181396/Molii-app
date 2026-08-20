@@ -44,6 +44,7 @@ type BlockRow = {
   posXPct: number | null;
   posYPct: number | null;
   widthPct: number | null;
+  heightPx: number | null;
   contentJson: string;
   answerKeyJson: string | null;
 };
@@ -65,6 +66,7 @@ export function toDto(row: BlockRow, includeAnswers: boolean): BlockDto {
     posXPct: row.posXPct,
     posYPct: row.posYPct,
     widthPct: row.widthPct,
+    heightPx: row.heightPx,
     content,
   };
 

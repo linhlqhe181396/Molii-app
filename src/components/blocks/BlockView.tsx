@@ -4,6 +4,7 @@ import { fileUrlFromId } from "./assetUrl";
 import AudioPlayer from "../media/AudioPlayer";
 import ImageZoom from "../media/ImageZoom";
 import ExerciseCard from "./ExerciseCard";
+import AssignedExerciseCard from "./AssignedExerciseCard";
 import type { BlockDto, Type9Content, Type10Content } from "@/lib/types";
 
 /**
@@ -15,7 +16,14 @@ import type { BlockDto, Type9Content, Type10Content } from "@/lib/types";
  * Dữ liệu vào đây KHÔNG BAO GIỜ chứa đáp án: máy chủ chỉ gửi kèm đáp án khi
  * người gọi là admin.
  */
-export default function BlockView({ block }: { block: BlockDto }) {
+export default function BlockView({
+  block,
+  assignedItemId,
+}: {
+  block: BlockDto;
+  /** Khác null = ô này đang được làm ở chế độ ĐƯỢC GIAO, có đồng hồ và số lần */
+  assignedItemId?: number | null;
+}) {
   if (block.blockType === 9) {
     const c = block.content as Type9Content;
     if (!c.audioAssetId) return null;
@@ -47,6 +55,10 @@ export default function BlockView({ block }: { block: BlockDto }) {
         )}
       </figure>
     );
+  }
+
+  if (assignedItemId != null) {
+    return <AssignedExerciseCard block={block} itemId={assignedItemId} />;
   }
 
   return <ExerciseCard block={block} />;

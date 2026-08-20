@@ -101,6 +101,10 @@ export default function AudioPlayer({ src, compact, className }: Props) {
     >
       <audio ref={audioRef} src={src} preload="metadata" />
 
+      {/* HÀNG TRÊN — nút phát, thanh chạy, thời gian.
+          Trước đây nhồi cả tốc độ và âm lượng vào cùng một hàng. Ô bài tập
+          hẹp lại là chúng tràn ra và đè lên số giây. Tách hai hàng thì hẹp
+          cỡ nào cũng không chồng nhau. */}
       <div className="flex items-center gap-2.5">
         <button
           type="button"
@@ -109,7 +113,7 @@ export default function AudioPlayer({ src, compact, className }: Props) {
           title={playing ? "Tạm dừng" : "Phát"}
           className={[
             "flex shrink-0 items-center justify-center rounded-full text-white transition disabled:opacity-40",
-            compact ? "h-8 w-8" : "h-10 w-10",
+            compact ? "h-8 w-8" : "h-9 w-9",
             "bg-[var(--cp-primary)] hover:bg-[var(--cp-primary-hover)]",
           ].join(" ")}
         >
@@ -120,68 +124,72 @@ export default function AudioPlayer({ src, compact, className }: Props) {
           )}
         </button>
 
-        {!compact && (
-          <>
-            <button
-              type="button"
-              onClick={() => jump(-5)}
-              title="Lùi 5 giây"
-              className="shrink-0 rounded-md px-1.5 py-1 text-xs text-[var(--cp-text-muted)] hover:bg-[#faf3e3]"
-            >
-              ↺5
-            </button>
-            <button
-              type="button"
-              onClick={() => jump(5)}
-              title="Tiến 5 giây"
-              className="shrink-0 rounded-md px-1.5 py-1 text-xs text-[var(--cp-text-muted)] hover:bg-[#faf3e3]"
-            >
-              5↻
-            </button>
-          </>
-        )}
+        <input
+          type="range"
+          min={0}
+          max={duration || 0}
+          step={0.1}
+          value={current}
+          onChange={(e) => seek(Number(e.target.value))}
+          className="cp-range min-w-0 flex-1"
+          style={
+            {
+              "--cp-progress": `${progress}%`,
+            } as React.CSSProperties
+          }
+        />
 
-        {/* Thanh chạy */}
-        <div className="min-w-0 flex-1">
-          <input
-            type="range"
-            min={0}
-            max={duration || 0}
-            step={0.1}
-            value={current}
-            onChange={(e) => seek(Number(e.target.value))}
-            className="cp-range w-full"
-            style={
-              {
-                "--cp-progress": `${progress}%`,
-              } as React.CSSProperties
-            }
-          />
-          <div className="mt-0.5 flex justify-between text-[11px] tabular-nums text-[var(--cp-text-muted)]">
-            <span>{formatTime(current)}</span>
-            <span>{formatTime(duration)}</span>
-          </div>
+        <span className="shrink-0 text-[11px] tabular-nums text-[var(--cp-text-muted)]">
+          {formatTime(current)} / {formatTime(duration)}
+        </span>
+      </div>
+
+      {/* HÀNG DƯỚI — tua nhanh, tốc độ, âm lượng. Tự xuống dòng khi hẹp. */}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => jump(-5)}
+            title="Lùi 5 giây"
+            className="rounded-md px-1.5 py-0.5 text-xs text-[var(--cp-text-muted)] hover:bg-[#faf3e3]"
+          >
+            ↺5
+          </button>
+          <button
+            type="button"
+            onClick={() => jump(5)}
+            title="Tiến 5 giây"
+            className="rounded-md px-1.5 py-0.5 text-xs text-[var(--cp-text-muted)] hover:bg-[#faf3e3]"
+          >
+            5↻
+          </button>
         </div>
 
-        {/* Tốc độ */}
         <select
           value={speed}
           onChange={(e) => setSpeed(Number(e.target.value))}
           title="Tốc độ phát"
-          className="shrink-0 rounded-md border border-[var(--cp-border)] bg-white px-1.5 py-1 text-xs"
+          className="shrink-0 rounded-md border border-[var(--cp-border)] bg-white px-1.5 py-0.5 text-xs"
         >
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>
-              {s}×
+          {SPEEDS.map((sp) => (
+            <option key={sp} value={sp}>
+              {sp}×
             </option>
           ))}
         </select>
 
-        {/* Âm lượng */}
-        <div className="flex shrink-0 items-center gap-1" title="Âm lượng">
-          <span className="text-xs text-[var(--cp-text-muted)]">
+        <div
+          className="flex min-w-[86px] flex-1 items-center gap-1"
+          title="Âm lượng"
+        >
+          <button
+            type="button"
+            onClick={() => setVolume((v) => (v === 0 ? 1 : 0))}
+            title={volume === 0 ? "Bật tiếng" : "Tắt tiếng"}
+            className="shrink-0 text-xs"
+          >
             {volume === 0 ? "🔇" : "🔊"}
-          </span>
+          </button>
           <input
             type="range"
             min={0}
@@ -189,7 +197,7 @@ export default function AudioPlayer({ src, compact, className }: Props) {
             step={0.05}
             value={volume}
             onChange={(e) => setVolume(Number(e.target.value))}
-            className="w-16"
+            className="min-w-0 max-w-[110px] flex-1"
           />
         </div>
       </div>

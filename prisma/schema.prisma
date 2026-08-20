@@ -33,7 +33,12 @@ model Class {
 }
 
 model User {
-  /// role: 'admin' | 'student'
+  /// role: 'manager' | 'admin' | 'student'
+  ///
+  /// manager là vai trò cao nhất, chỉ có MỘT, tạo bằng lệnh chứ không tạo
+  /// được từ giao diện — để không ai tự nâng quyền cho mình. Quản trị viên
+  /// tạo ra mọi thứ, còn xóa giáo trình / xóa lớp / xóa quản trị viên và đổi
+  /// logo thì chỉ manager làm được. Xem src/lib/roles.ts.
   id           Int      @id @default(autoincrement())
   username     String   @unique
   passwordHash String
@@ -41,6 +46,27 @@ model User {
   displayName  String?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
+
+  /// Mật khẩu ở dạng đọc được, để manager tra lại khi có người quên.
+  ///
+  /// ĐÂY LÀ MỘT ĐÁNH ĐỔI CÓ CHỦ Ý, không phải sơ suất. Đăng nhập vẫn đối
+  /// chiếu bằng passwordHash ở trên; cột này chỉ để đọc. Cái giá: ai mở được
+  /// file cơ sở dữ liệu — kể cả người chỉ vô tình chép file sao lưu — là đọc
+  /// được mật khẩu của mọi người. Vì vậy file .db phải được giữ như giữ một
+  /// tủ hồ sơ có khóa.
+  ///
+  /// Null với tài khoản tạo trước khi có cột này: không có cách nào lấy lại
+  /// mật khẩu cũ từ bản băm, chỉ đặt mật khẩu mới được.
+  passwordPlain String?
+
+  /// Khác null = tài khoản đã bị xóa.
+  ///
+  /// Xóa MỀM chứ không xóa hẳn: các đợt giao bài trỏ ngược về người tạo, xóa
+  /// hẳn là kéo đổ theo cả bài đã giao lẫn điểm của học viên. Người bị xóa
+  /// không đăng nhập được nữa, và mọi thống kê thuộc các đợt giao của họ bị
+  /// khóa lại — nhưng bài vẫn nằm nguyên trong danh sách của học viên và làm
+  /// tiếp được bình thường.
+  deletedAt DateTime?
 
   // Học viên thuộc tối đa 1 lớp tại 1 thời điểm (quy tắc số 3).
   // Vì vậy không cần bảng trung gian.
@@ -60,7 +86,7 @@ model User {
   assignmentsAuthored Assignment[]          @relation("AssignmentAuthor")
 
   @@index([classId])
-  @@index([role])
+  @@index([role, deletedAt])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -87,6 +113,7 @@ model Book {
 
   tocEntries  TocEntry[]
   pages       TocEntryPage[]
+  cuts        PageCut[]
   blocks      ExerciseBlock[]
   assets      MediaAsset[]          @relation("BookAssets")
   assignments Assignment[]
@@ -103,7 +130,8 @@ model TocEntry {
   title     String
   sortOrder Int    @default(0)
 
-  // Chỉ 2 cấp: parentId = null là đầu mục cha.
+  // Tối đa 3 cấp: đầu mục lớn (parentId = null) → đầu mục con → đầu mục nhỏ.
+  // Giới hạn 3 cấp do tầng API giữ, xem src/app/api/books/[bookId]/toc.
   parentId Int?
   parent   TocEntry?  @relation("TocTree", fields: [parentId], references: [id], onDelete: Cascade)
   children TocEntry[] @relation("TocTree")
@@ -124,10 +152,38 @@ model TocEntryPage {
   pageNumber Int
   sortOrder  Int      @default(0)
 
-  // Quy tắc số 6: một trang chỉ thuộc tối đa 1 đầu mục.
-  // Ràng buộc đặt ở tầng cơ sở dữ liệu để không thể vi phạm dù code có sai.
-  @@unique([bookId, pageNumber])
+  // Quy tắc số 6 (bản sửa): một trang chỉ thuộc tối đa MỘT đầu mục lớn.
+  // Trong cùng một đầu mục lớn thì đầu mục con và đầu mục nhỏ được phép dùng
+  // chung trang với nó — "Bài 1" giữ trang 1–10, "1.1 Ngữ âm" giữ trang 1–3
+  // là hợp lệ. Vì vậy KHÔNG còn ràng buộc duy nhất theo (giáo trình, trang)
+  // ở tầng cơ sở dữ liệu nữa; việc chặn hai đầu mục lớn giành nhau một trang
+  // do hàm setPageRange trong src/lib/toc.ts đảm nhiệm.
+  @@index([bookId, pageNumber])
   @@index([tocEntryId, sortOrder])
+}
+
+/// Một dải bị CẮT BỎ khỏi một trang giáo trình.
+///
+/// File PDF gốc KHÔNG bị sửa. Chỉ ghi lại "trang này, từ bao nhiêu phần trăm
+/// tới bao nhiêu phần trăm thì đừng hiện". Lúc vẽ, trang được vẽ thành nhiều
+/// lát và bỏ qua những dải này, nên hai phần còn lại tự nối liền nhau.
+///
+/// Làm vậy vì ba lý do: sửa thẳng vào file PDF thì không hoàn tác được; toạ
+/// độ các ô bài tập đã đặt sẽ lệch hết; và ghi lại file mấy trăm MB mỗi lần
+/// cắt một dải là quá tốn.
+model PageCut {
+  id         Int      @id @default(autoincrement())
+  bookId     Int
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  pageNumber Int
+
+  /// Tính theo phần trăm chiều cao trang gốc, 0 là mép trên
+  fromPct Float
+  toPct   Float
+
+  createdAt DateTime @default(now())
+
+  @@index([bookId, pageNumber])
 }
 
 model MediaAsset {
@@ -175,6 +231,10 @@ model ExerciseBlock {
   posXPct  Float?
   posYPct  Float?
   widthPct Float?
+
+  /// Chiều cao do admin tự kéo, tính bằng điểm ảnh.
+  /// Để trống = cao bao nhiêu tùy nội dung bên trong, như mặc định.
+  heightPx Int?
 
   /// Đề bài — ĐƯỢC PHÉP gửi về trình duyệt
   contentJson String
@@ -291,6 +351,8 @@ model StudentAssignedItem {
   /// 'cap30' | 'max_attempts' | 'deadline'
   removedReason String?
 
+  attempts Attempt[]
+
   @@unique([studentId, groupBlockId])
   @@index([studentId, removedAt, addedAt])
 }
@@ -322,10 +384,18 @@ model Attempt {
   /// true khi mode = 'assigned'
   countsToStats Boolean @default(false)
 
+  /// Lượt này thuộc dòng nào trong danh sách bài được giao.
+  ///
+  /// Một nhóm giao bài có thể chứa nhiều ô, mà mỗi ô là một lượt riêng —
+  /// chỉ groupId thì không đủ để biết đang làm ô nào. Null với bài tự do.
+  assignedItemId Int?
+  assignedItem   StudentAssignedItem? @relation(fields: [assignedItemId], references: [id], onDelete: Cascade)
+
   blocks AttemptBlock[]
 
   @@index([studentId, groupId])
   @@index([expiresAt, submittedAt])
+  @@index([assignedItemId, submittedAt])
 }
 
 model AttemptBlock {
@@ -361,8 +431,12 @@ model AnswerDraft {
   exerciseBlock   ExerciseBlock @relation(fields: [exerciseBlockId], references: [id], onDelete: Cascade)
 
   /// 0 = làm tự do (không thuộc lượt giao nào).
+  /// Khác 0 = mã của lượt làm bài được giao đang mở.
+  ///
   /// Dùng số 0 thay vì null vì SQLite coi mọi giá trị null là khác nhau,
   /// nên ràng buộc duy nhất bên dưới sẽ không có tác dụng nếu để null.
+  /// Nhờ tách khóa như vậy, bài làm dở ở chế độ tự do và bài làm dở của lượt
+  /// được giao nằm ở hai dòng riêng, không đè lên nhau.
   attemptKey Int @default(0)
 
   answersJson String

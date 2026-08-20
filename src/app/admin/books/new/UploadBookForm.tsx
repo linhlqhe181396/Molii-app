@@ -86,6 +86,58 @@ export default function UploadBookForm() {
     }
   }
 
+  /**
+   * Gửi một khối dữ liệu thô lên máy chủ, có báo tiến độ.
+   *
+   * Dùng XMLHttpRequest thay vì fetch chỉ vì một lý do: fetch không báo được
+   * tiến độ tải lên. Với file giáo trình cả trăm MB, không có thanh tiến độ
+   * thì người dùng tưởng máy treo và bấm lại nhiều lần.
+   */
+  function sendRaw(
+    url: string,
+    body: Blob,
+    onProgress?: (percent: number) => void,
+  ): Promise<Record<string, unknown>> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable && onProgress) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      });
+
+      xhr.addEventListener("load", () => {
+        let data: Record<string, unknown>;
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch {
+          reject(
+            new Error(
+              `Máy chủ trả về dữ liệu không đọc được (mã ${xhr.status}). Xem Terminal để biết chi tiết.`,
+            ),
+          );
+          return;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(String(data.error ?? "Tải lên thất bại")));
+      });
+
+      xhr.addEventListener("error", () =>
+        reject(new Error("Mất kết nối trong lúc tải lên")),
+      );
+      xhr.addEventListener("abort", () =>
+        reject(new Error("Đã hủy việc tải lên")),
+      );
+
+      xhr.open("POST", url);
+      // Gửi đúng nội dung file, không bọc trong multipart — bộ phân tích
+      // multipart của máy chủ hay hỏng với file lớn.
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.send(body);
+    });
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!preview || uploading) return;
@@ -94,49 +146,59 @@ export default function UploadBookForm() {
     setUploading(true);
     setProgress(0);
 
-    const form = new FormData();
-    form.set("pdf", preview.file);
-    if (preview.coverBlob) form.set("cover", preview.coverBlob, "cover.png");
-    form.set("title", title);
-    form.set("pageCount", String(preview.pageCount));
-    form.set("lessonCount", lessonCount);
-    form.set("publisher", publisher);
-    form.set("isbn", isbn);
-    form.set("publishedAt", publishedAt);
+    try {
+      // Bước 1 — file giáo trình. Đây là bước lâu nhất, thanh tiến độ chạy ở đây.
+      const up = await sendRaw("/api/books/file", preview.file, setProgress);
+      const folder = String(up.folder);
+      const pdfPath = String(up.path);
 
-    // Dùng XMLHttpRequest thay vì fetch chỉ vì một lý do: fetch không báo
-    // được tiến độ tải lên. Với file giáo trình cả trăm MB, không có thanh
-    // tiến độ thì người dùng tưởng máy treo và bấm lại nhiều lần.
-    const xhr = new XMLHttpRequest();
-
-    xhr.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) {
-        setProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    });
-
-    xhr.addEventListener("load", () => {
-      setUploading(false);
-      try {
-        const data = JSON.parse(xhr.responseText);
-        if (xhr.status >= 200 && xhr.status < 300 && data.bookId) {
-          router.push(`/admin/books/${data.bookId}/edit`);
-          router.refresh();
-        } else {
-          setError(data.error ?? "Tải lên thất bại");
+      // Bước 2 — ảnh bìa, chỉ vài trăm KB
+      let coverPath: string | null = null;
+      if (preview.coverBlob) {
+        try {
+          const c = await sendRaw(
+            `/api/books/file?kind=cover&folder=${encodeURIComponent(folder)}`,
+            preview.coverBlob,
+          );
+          coverPath = String(c.path);
+        } catch (err) {
+          // Không có bìa thì vẫn tạo được giáo trình, đừng vì thế mà bỏ cả
+          // file vừa tải lên xong.
+          console.error("[UploadBookForm] Không lưu được ảnh bìa:", err);
         }
-      } catch {
-        setError("Máy chủ trả về dữ liệu không đọc được");
       }
-    });
 
-    xhr.addEventListener("error", () => {
+      // Bước 3 — ghi thông tin sách.
+      // Thông tin đi trên đường dẫn, yêu cầu không có phần thân. Vài trăm ký
+      // tự thì đường dẫn thừa sức chứa, mà đổi lại bỏ được hẳn khâu gửi và
+      // đọc phần thân — chính là chỗ đang hỏng.
+      const q = new URLSearchParams({
+        folder,
+        pdfPath,
+        title: title.trim(),
+        pageCount: String(preview.pageCount),
+      });
+      if (coverPath) q.set("coverPath", coverPath);
+      if (lessonCount.trim()) q.set("lessonCount", lessonCount.trim());
+      if (publisher.trim()) q.set("publisher", publisher.trim());
+      if (isbn.trim()) q.set("isbn", isbn.trim());
+      if (publishedAt) q.set("publishedAt", publishedAt);
+
+      const res = await fetch(`/api/books?${q.toString()}`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.bookId) {
+        setError(data.error ?? "Không lưu được giáo trình");
+        return;
+      }
+
+      router.push(`/admin/books/${data.bookId}/edit`);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Tải lên thất bại");
+    } finally {
       setUploading(false);
-      setError("Mất kết nối trong lúc tải lên");
-    });
-
-    xhr.open("POST", "/api/books");
-    xhr.send(form);
+    }
   }
 
   return (

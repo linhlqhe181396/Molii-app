@@ -135,23 +135,35 @@ function TocItem({
 
   return (
     <li>
-      <div style={{ paddingLeft: depth * 20 }} className="py-1">
-        {openable ? (
-          <Link
-            href={`/books/${bookId}/study?toc=${node.id}`}
-            className={[
-              "hover:text-[var(--cp-primary)] hover:underline",
-              depth === 0 ? "font-medium" : "text-[var(--cp-text-muted)]",
-            ].join(" ")}
-          >
-            {node.title}
-          </Link>
-        ) : (
-          <span className="text-[#c9b791]" title="Chưa có nội dung">
+      {openable ? (
+        // Cả dòng là một liên kết, bấm chỗ nào cũng vào thẳng giáo trình tại
+        // đúng đầu mục đó. Trước đây chỉ mỗi chữ bấm được nên rất khó trúng.
+        <Link
+          href={`/books/${bookId}/study?toc=${node.id}`}
+          style={{ paddingLeft: 12 + depth * 20 }}
+          className={[
+            "group flex items-center gap-3 rounded-lg py-2 pr-3 transition",
+            "hover:bg-[var(--cp-primary-soft)]",
+            depth === 0 ? "font-medium" : "text-[var(--cp-text-muted)]",
+          ].join(" ")}
+        >
+          <span className="min-w-0 flex-1 truncate group-hover:text-[var(--cp-primary)]">
             {node.title}
           </span>
-        )}
-      </div>
+
+          <span className="shrink-0 text-[var(--cp-text-muted)] transition group-hover:translate-x-0.5 group-hover:text-[var(--cp-primary)]">
+            ›
+          </span>
+        </Link>
+      ) : (
+        <div
+          style={{ paddingLeft: 12 + depth * 20 }}
+          className="py-2 pr-3 text-[#c9b791]"
+          title="Chưa có nội dung"
+        >
+          {node.title}
+        </div>
+      )}
 
       {node.children.length > 0 && (
         <ul>

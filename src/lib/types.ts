@@ -262,6 +262,8 @@ export interface BlockDto {
   posXPct: number | null;
   posYPct: number | null;
   widthPct: number | null;
+  /** Chiều cao admin tự kéo (điểm ảnh). null = tự co theo nội dung. */
+  heightPx: number | null;
   content: BlockContent;
   answerKey?: BlockAnswerKey;
 }

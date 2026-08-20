@@ -93,7 +93,9 @@ export default function AssetPicker({
               <img
                 src={fileUrlFromId(assetId!)}
                 alt=""
-                className="max-h-[130px] w-full rounded object-contain"
+                // Khung vuông giống hệt bên màn hình học viên, để admin dựng
+                // xong nhìn thấy đúng cái học viên sẽ thấy.
+                className="aspect-square w-full rounded bg-[#faf7ef] object-contain"
               />
             ) : (
               <audio

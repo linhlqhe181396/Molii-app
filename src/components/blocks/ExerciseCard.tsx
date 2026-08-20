@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BLOCK_TYPE_NAMES,
   UNGRADED_BLOCK_TYPES,
   type BlockAnswers,
   type BlockDto,
@@ -129,7 +128,20 @@ export default function ExerciseCard({ block }: { block: BlockDto }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers }),
       });
-      const data = await res.json();
+
+      // Đọc dạng chữ trước rồi mới thử hiểu thành JSON. Máy chủ hỏng thì nó
+      // trả về một trang HTML, và JSON.parse sẽ văng ra ngoại lệ — rơi thẳng
+      // vào nhánh "mất kết nối" dù mạng vẫn tốt.
+      const raw = await res.text();
+      let data: GradeResponse & { error?: string };
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        setError(
+          `Máy chủ trả về lỗi (mã ${res.status}). Xem cửa sổ Terminal đang chạy npm run dev để biết chi tiết.`,
+        );
+        return;
+      }
 
       if (!res.ok) {
         setError(data.error ?? "Không chấm được bài");
@@ -163,10 +175,9 @@ export default function ExerciseCard({ block }: { block: BlockDto }) {
     <div className="cp-card my-4 p-4">
       {/* Đầu ô */}
       <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-[var(--cp-border)] pb-2.5">
-        <span className="rounded-md bg-[var(--cp-primary-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--cp-primary)]">
-          {BLOCK_TYPE_NAMES[block.blockType]}
-        </span>
-
+        {/* Bỏ nhãn tên loại ở đây. Đề bài ngay bên dưới đã nói rõ phải làm
+            gì, còn tên loại chỉ có ý nghĩa với admin lúc dựng bài — với học
+            viên nó chỉ chiếm chỗ. */}
         <span className="flex-1" />
 
         {!ungraded && (

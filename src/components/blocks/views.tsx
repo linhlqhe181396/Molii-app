@@ -8,6 +8,7 @@
 //     chủ trả về, để tô xanh đỏ.
 
 import AudioPlayer from "../media/AudioPlayer";
+import PlayButton from "../media/PlayButton";
 import ImageZoom from "../media/ImageZoom";
 import Recorder from "../media/Recorder";
 import { fileUrlFromId } from "./assetUrl";
@@ -85,7 +86,7 @@ export function Type1View({ content }: ViewProps) {
     <>
       <Prompt text={c.prompt} />
 
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
         {items.map((item, i) => (
           <div key={i} className="cp-card p-3">
             <div className="mb-2 flex items-center gap-2">
@@ -105,15 +106,16 @@ export function Type1View({ content }: ViewProps) {
               />
             )}
 
-            {item.audioAssetId && (
-              <AudioPlayer
-                src={fileUrlFromId(item.audioAssetId)}
-                compact
-                className="mb-2"
-              />
-            )}
-
-            <Recorder />
+            {/* Dạng này chỉ cần nghe rồi nhắc lại, nên một nút phát là đủ.
+                Thanh chạy, tua ±5 giây, tốc độ và âm lượng chiếm chỗ hơn cả
+                nội dung thẻ mà gần như không ai dùng tới với đoạn âm thanh
+                dài vài giây. */}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {item.audioAssetId && (
+                <PlayButton src={fileUrlFromId(item.audioAssetId)} />
+              )}
+              <Recorder compact />
+            </div>
           </div>
         ))}
       </div>
@@ -191,10 +193,6 @@ export function Type2View({
         ))}
       </div>
 
-      <p className="mt-3 text-xs text-[var(--cp-text-muted)]">
-        Nhớ gõ đủ dấu thanh. Hoa thường, khoảng trắng và dấu câu không ảnh
-        hưởng tới kết quả.
-      </p>
     </>
   );
 }
@@ -219,7 +217,7 @@ export function Type3View({
     <>
       <Prompt text={c.prompt} />
 
-      <div className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
+      <div className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
         {images.map((img, i) => (
           <div
             key={i}

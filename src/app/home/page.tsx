@@ -1,10 +1,11 @@
 import Link from "next/link";
 import AppHeader from "@/components/AppHeader";
+import { sweepAbandonedAttempts } from "@/lib/assignedAttempts";
 import { requireStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { fileUrl } from "@/lib/upload";
 
-export const metadata = { title: "Trang chủ — Molii Study" };
+export const metadata = { title: "Trang chủ — Chinese Practice" };
 
 /** Danh sách bài được giao chỉ hiện tối đa 30 dòng (quy tắc số 11). */
 const ASSIGNED_LIST_LIMIT = 30;
@@ -19,6 +20,11 @@ export default async function StudentHomePage() {
     orderBy: { title: "asc" },
     include: { coverAsset: true },
   });
+
+  // Chấm nốt những lượt bị bỏ dở trước khi đọc danh sách. Nếu không, học
+  // viên thoát giữa chừng rồi quay lại sẽ thấy bài vẫn ở trạng thái chưa làm,
+  // trong khi lượt đó đã phải tính rồi (quy tắc số 15).
+  await sweepAbandonedAttempts(session.userId);
 
   // Bài được giao: bỏ dòng đã bị gỡ, bỏ bài quá hạn (quy tắc số 13).
   const now = new Date();
@@ -49,7 +55,7 @@ export default async function StudentHomePage() {
   return (
     <>
       <AppHeader
-        trail={[{ label: "Home", href: "/Home" }]}
+        trail={[{ label: "home", href: "/home" }]}
         username={session.username}
         roleLabel="Học viên"
       />

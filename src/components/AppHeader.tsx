@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import BrandLogo from "./BrandLogo";
@@ -20,6 +20,7 @@ interface Props {
 
 export default function AppHeader({ trail, username, roleLabel }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -43,14 +44,33 @@ export default function AppHeader({ trail, username, roleLabel }: Props) {
 
   const homeHref = trail[0]?.href ?? "/";
 
+  /**
+   * Đang đứng sẵn ở trang đó rồi thì KHÔNG bọc thành liên kết nữa.
+   *
+   * Bấm một liên kết trỏ về đúng trang đang mở là thao tác vô nghĩa, mà lại
+   * là nguyên nhân duy nhất khiến logo và chữ "home" ở ngay trang chủ dẫn
+   * tới màn hình 404. Ở các trang khác thì mọi thứ vẫn bấm được như cũ.
+   */
+  const isHere = (href: string) => href === pathname;
+
+  const brand = (
+    <>
+      <BrandLogo size={38} />
+      <span className="text-[0.95rem] font-semibold tracking-tight">
+        Molii Notebook
+      </span>
+    </>
+  );
+
   return (
     <header className="cp-header sticky top-0 z-30 flex h-16 shrink-0 items-center gap-5 px-5 py-2.5">
-      <Link href={homeHref} className="flex shrink-0 items-center gap-2.5">
-        <BrandLogo size={38} />
-        <span className="text-[0.95rem] font-semibold tracking-tight">
-          Chinese Practice
-        </span>
-      </Link>
+      {isHere(homeHref) ? (
+        <span className="flex shrink-0 items-center gap-2.5">{brand}</span>
+      ) : (
+        <Link href={homeHref} className="flex shrink-0 items-center gap-2.5">
+          {brand}
+        </Link>
+      )}
 
       {/* Mỗi mục trong đường dẫn đều bấm được để quay lại — không có nó thì
           từ màn hình soạn giáo trình không có lối nào thoát ra ngoài. */}
@@ -62,7 +82,7 @@ export default function AppHeader({ trail, username, roleLabel }: Props) {
                 /
               </span>
             )}
-            {item.href ? (
+            {item.href && !isHere(item.href) ? (
               <Link
                 href={item.href}
                 className="truncate opacity-75 transition hover:opacity-100 hover:underline"

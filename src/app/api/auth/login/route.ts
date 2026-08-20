@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authenticate } from "@/lib/auth";
+import { homeFor } from "@/lib/roles";
 import { createSessionCookie } from "@/lib/session";
 
 const LoginSchema = z.object({
@@ -40,6 +41,6 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({
     ok: true,
     role: session.role,
-    redirectTo: session.role === "admin" ? "/admin" : "/home",
+    redirectTo: homeFor(session.role),
   });
 }

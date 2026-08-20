@@ -5,6 +5,7 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { db } from "./db";
+import { CAN, type Role } from "./roles";
 import { getSession, SessionPayload } from "./session";
 
 /** Số vòng băm. 10 là mức cân bằng giữa an toàn và tốc độ. */
@@ -37,7 +38,10 @@ export async function authenticate(
     where: { username: username.trim() },
   });
 
-  if (!user || !user.isActive) {
+  // deletedAt cũng chặn đăng nhập: tài khoản đã bị xóa mềm vẫn còn nguyên
+  // trong bảng để giữ liên kết với bài đã giao, nhưng người đó không được
+  // vào nữa.
+  if (!user || !user.isActive || user.deletedAt) {
     // Vẫn chạy một phép băm giả để thời gian phản hồi không khác nhau
     // giữa "username không tồn tại" và "username có nhưng sai mật khẩu".
     // Nếu bỏ qua, người ngoài đo thời gian phản hồi là đoán được
@@ -52,7 +56,7 @@ export async function authenticate(
   return {
     userId: user.id,
     username: user.username,
-    role: user.role as "admin" | "student",
+    role: user.role as Role,
   };
 }
 
@@ -67,10 +71,24 @@ export async function requireUser(): Promise<SessionPayload> {
   return session;
 }
 
-/** Bắt buộc là admin. */
+/**
+ * Bắt buộc là người của nhà trường — quản trị viên HOẶC quản lý.
+ *
+ * Giữ nguyên tên cũ để không phải sửa hàng chục trang. Quản lý có mọi quyền
+ * của quản trị viên và thêm vài quyền riêng, nên chỗ nào quản trị viên vào
+ * được thì quản lý cũng vào được. Muốn chặn riêng cho quản lý thì dùng
+ * requireManager bên dưới.
+ */
 export async function requireAdmin(): Promise<SessionPayload> {
   const session = await requireUser();
-  if (session.role !== "admin") redirect("/home");
+  if (!CAN.enterAdminArea(session.role)) redirect("/home");
+  return session;
+}
+
+/** Bắt buộc là quản lý. */
+export async function requireManager(): Promise<SessionPayload> {
+  const session = await requireUser();
+  if (!CAN.enterManagerArea(session.role)) redirect("/admin");
   return session;
 }
 
@@ -89,7 +107,14 @@ export async function getApiUser(): Promise<SessionPayload | null> {
   return getSession();
 }
 
+/** Quản trị viên hoặc quản lý. */
 export async function getApiAdmin(): Promise<SessionPayload | null> {
   const session = await getSession();
-  return session?.role === "admin" ? session : null;
+  return session && CAN.enterAdminArea(session.role) ? session : null;
+}
+
+/** Chỉ quản lý. Dùng cho các đường dẫn xóa và đổi logo. */
+export async function getApiManager(): Promise<SessionPayload | null> {
+  const session = await getSession();
+  return session && CAN.enterManagerArea(session.role) ? session : null;
 }

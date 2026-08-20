@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getApiAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { MAX_TOC_DEPTH, getEntryDepth } from "@/lib/toc";
 
 const CreateSchema = z.object({
   title: z.string().trim().min(1).max(300),
@@ -35,7 +36,9 @@ export async function POST(
 
   const { title, parentId = null } = parsed.data;
 
-  // Mục lục chỉ có 2 tầng. Chặn việc tạo đầu mục con của đầu mục con.
+  // Mục lục có 3 tầng: đầu mục lớn → đầu mục con → đầu mục nhỏ.
+  // Đầu mục mới sẽ nằm sâu hơn cha nó một tầng, nên cha chỉ được phép ở
+  // tầng 1 hoặc 2.
   if (parentId !== null) {
     const parent = await db.tocEntry.findUnique({
       where: { id: parentId },
@@ -47,9 +50,13 @@ export async function POST(
         { status: 400 },
       );
     }
-    if (parent.parentId !== null) {
+
+    const parentDepth = await getEntryDepth(parentId);
+    if (parentDepth >= MAX_TOC_DEPTH) {
       return NextResponse.json(
-        { error: "Mục lục chỉ có 2 tầng, không tạo thêm tầng con được" },
+        {
+          error: `Mục lục chỉ có ${MAX_TOC_DEPTH} tầng (đầu mục lớn → đầu mục con → đầu mục nhỏ), không thêm tầng nữa được`,
+        },
         { status: 400 },
       );
     }

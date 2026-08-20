@@ -5,17 +5,25 @@ import PdfCanvas from "./PdfCanvas";
 import { loadPdfDocument, type PdfDocumentProxy } from "./pdfjs";
 
 export interface PageOwner {
-  entryId: number;
-  title: string;
+  /** Đầu mục LỚN đang giữ trang này */
+  rootId: number;
+  rootTitle: string;
+  /** Mọi đầu mục đang dùng trang này, kể cả đầu mục con và đầu mục nhỏ */
+  entryIds: number[];
 }
 
 interface Props {
   pdfUrl: string;
   pageCount: number;
-  /** Trang nào đang thuộc đầu mục nào */
+  /** Trang nào đang thuộc đầu mục lớn nào */
   owners: Record<number, PageOwner>;
-  /** Đầu mục đang được chọn trang — trang của nó không tính là trùng */
-  currentEntryId: number;
+  /**
+   * Đầu mục LỚN chứa đầu mục đang chọn trang.
+   *
+   * So theo đầu mục lớn chứ không theo chính đầu mục đó, vì đầu mục con
+   * được phép dùng chung trang với cha và với anh em cùng nhánh.
+   */
+  currentRootId: number;
   value: { from: number; to: number } | null;
   onChange: (range: { from: number; to: number } | null) => void;
 }
@@ -35,7 +43,7 @@ export default function PageThumbnailPicker({
   pdfUrl,
   pageCount,
   owners,
-  currentEntryId,
+  currentRootId,
   value,
   onChange,
 }: Props) {
@@ -54,7 +62,7 @@ export default function PageThumbnailPicker({
 
   function isTakenByOther(page: number): boolean {
     const owner = owners[page];
-    return owner != null && owner.entryId !== currentEntryId;
+    return owner != null && owner.rootId !== currentRootId;
   }
 
   function handleClick(page: number) {
@@ -77,8 +85,8 @@ export default function PageThumbnailPicker({
     for (let p = from; p <= to; p++) {
       if (isTakenByOther(p)) {
         alert(
-          `Không chọn được khoảng ${from}–${to} vì trang ${p} đã thuộc đầu mục "${owners[p].title}".\n\n` +
-            "Các trang của một đầu mục phải liền nhau và không được chồng lên đầu mục khác.",
+          `Không chọn được khoảng ${from}–${to} vì trang ${p} đã thuộc đầu mục "${owners[p].rootTitle}".\n\n` +
+            "Các trang của một đầu mục phải liền nhau và không được lấn sang đầu mục lớn khác.",
         );
         setAnchor(null);
         onChange(null);
@@ -149,7 +157,7 @@ export default function PageThumbnailPicker({
                 onClick={() => handleClick(p)}
                 title={
                   taken
-                    ? `Trang ${p} — đã thuộc "${owners[p].title}"`
+                    ? `Trang ${p} — đã thuộc "${owners[p].rootTitle}"`
                     : `Trang ${p}`
                 }
                 className={[

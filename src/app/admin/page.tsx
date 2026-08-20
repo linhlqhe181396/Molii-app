@@ -1,9 +1,9 @@
 import Link from "next/link";
 import AppHeader from "@/components/AppHeader";
 import { requireAdmin } from "@/lib/auth";
+import { CAN, ROLE_LABELS } from "@/lib/roles";
 import { db } from "@/lib/db";
 import { fileUrl } from "@/lib/upload";
-import LogoUploader from "./LogoUploader";
 
 export const metadata = { title: "Quản trị — Chinese Practice" };
 
@@ -20,7 +20,9 @@ export default async function AdminHomePage() {
       orderBy: { name: "asc" },
       include: { _count: { select: { students: true } } },
     }),
-    db.user.count({ where: { role: "admin", isActive: true } }),
+    db.user.count({
+      where: { role: "admin", isActive: true, deletedAt: null },
+    }),
   ]);
 
   return (
@@ -28,7 +30,7 @@ export default async function AdminHomePage() {
       <AppHeader
         trail={[{ label: "home", href: "/admin" }]}
         username={session.username}
-        roleLabel="Quản trị viên"
+        roleLabel={ROLE_LABELS[session.role]}
       />
 
       <main className="mx-auto max-w-[1200px] px-6 py-8">
@@ -100,24 +102,28 @@ export default async function AdminHomePage() {
           </div>
         </section>
 
-        {/* ───────── Giao diện ───────── */}
-        <section className="mb-10">
-          <h2 className="mb-4 text-[0.95rem] font-semibold">Giao diện</h2>
-          <LogoUploader />
-        </section>
-
         {/* ───────── Quản trị viên ───────── */}
         <section>
           <h2 className="mb-4 text-[0.95rem] font-semibold">Quản trị viên</h2>
 
-          <div className="cp-card flex items-center justify-between px-5 py-4">
+          <div className="cp-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div className="text-sm text-[var(--cp-text-muted)]">
               Hiện có {adminCount} tài khoản quản trị. Mọi quản trị viên đều
               thấy và quản lý được tất cả các lớp.
             </div>
-            <Link href="/admin/admins" className="cp-btn cp-btn-ghost text-sm">
-              + Thêm admin
-            </Link>
+
+            <div className="flex gap-2">
+              <Link href="/admin/admins" className="cp-btn cp-btn-ghost text-sm">
+                + Thêm admin
+              </Link>
+
+              {/* Đổi logo, xem mật khẩu và xóa tài khoản nằm bên khu quản lý */}
+              {CAN.enterManagerArea(session.role) && (
+                <Link href="/manager" className="cp-btn cp-btn-primary text-sm">
+                  Khu quản lý
+                </Link>
+              )}
+            </div>
           </div>
         </section>
       </main>

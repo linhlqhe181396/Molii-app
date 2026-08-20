@@ -1,10 +1,13 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
+import BookMissing from "@/components/BookMissing";
+import { lookupAdminBook } from "@/lib/adminBook";
 import { requireAdmin } from "@/lib/auth";
+import { CAN, ROLE_LABELS } from "@/lib/roles";
 import { db } from "@/lib/db";
-import { getTocTree } from "@/lib/toc";
+import { getTocTree, type TocNode } from "@/lib/toc";
 import { fileUrl } from "@/lib/upload";
+import BookActions from "./BookActions";
 
 export default async function AdminBookPage({
   params,
@@ -13,20 +16,41 @@ export default async function AdminBookPage({
 }) {
   const session = await requireAdmin();
   const { bookId } = await params;
-  const id = Number(bookId);
-  if (!Number.isInteger(id)) notFound();
+  const found = await lookupAdminBook(bookId);
+  if (!found.ok) {
+    return (
+      <BookMissing
+        bookId={bookId}
+        reason={found.reason}
+        deletedAt={found.deletedAt}
+      />
+    );
+  }
+  const id = found.id;
 
-  const book = await db.book.findFirst({
-    where: { id, deletedAt: null },
+  const book = await db.book.findUniqueOrThrow({
+    where: { id },
     include: { coverAsset: true },
   });
-  if (!book) notFound();
 
-  const tree = await getTocTree(id);
-  const totalAssigned = tree.reduce(
-    (sum, p) => sum + p.pageCount + p.children.reduce((s, c) => s + c.pageCount, 0),
-    0,
-  );
+  const [tree, assignmentCount] = await Promise.all([
+    getTocTree(id),
+    db.assignment.count({ where: { bookId: id } }),
+  ]);
+  // Đếm số TRANG KHÁC NHAU đã được gán. Đầu mục con dùng chung trang với
+  // đầu mục lớn nên cộng dồn từng đầu mục sẽ ra con số lớn hơn cả số trang
+  // của cuốn sách.
+  const assignedPages = new Set<number>();
+  const collect = (nodes: typeof tree) => {
+    for (const n of nodes) {
+      if (n.pageFrom != null && n.pageTo != null) {
+        for (let p = n.pageFrom; p <= n.pageTo; p++) assignedPages.add(p);
+      }
+      collect(n.children);
+    }
+  };
+  collect(tree);
+  const totalAssigned = assignedPages.size;
 
   return (
     <>
@@ -36,7 +60,7 @@ export default async function AdminBookPage({
           { label: book.title },
         ]}
         username={session.username}
-        roleLabel="Quản trị viên"
+        roleLabel={ROLE_LABELS[session.role]}
       />
 
       <main className="mx-auto max-w-[1000px] px-6 py-8">
@@ -81,12 +105,12 @@ export default async function AdminBookPage({
               />
             </dl>
 
-            <Link
-              href={`/admin/books/${book.id}/edit`}
-              className="cp-btn cp-btn-primary mt-5"
-            >
-              Sửa giáo trình
-            </Link>
+            <BookActions
+              bookId={book.id}
+              bookTitle={book.title}
+              assignmentCount={assignmentCount}
+              canDelete={CAN.deleteBook(session.role)}
+            />
           </div>
         </div>
 
@@ -102,32 +126,13 @@ export default async function AdminBookPage({
             </p>
           ) : (
             <ul className="text-sm">
-              {tree.map((parent) => (
-                <li key={parent.id} className="mb-1">
-                  {/* Bấm vào đầu mục mở thẳng màn hình sửa tại đúng đầu mục đó */}
-                  <Link
-                    href={`/admin/books/${book.id}/edit?toc=${parent.id}`}
-                    className="flex items-baseline gap-2 rounded-md px-2 py-1 font-medium transition hover:bg-[var(--cp-primary-soft)] hover:text-[var(--cp-primary)]"
-                  >
-                    <span>{parent.title}</span>
-                    <PageBadge node={parent} />
-                  </Link>
-                  {parent.children.length > 0 && (
-                    <ul className="ml-5">
-                      {parent.children.map((child) => (
-                        <li key={child.id}>
-                          <Link
-                            href={`/admin/books/${book.id}/edit?toc=${child.id}`}
-                            className="flex items-baseline gap-2 rounded-md px-2 py-1 text-[var(--cp-text-muted)] transition hover:bg-[var(--cp-primary-soft)] hover:text-[var(--cp-primary)]"
-                          >
-                            <span>{child.title}</span>
-                            <PageBadge node={child} />
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
+              {tree.map((node) => (
+                <TocBranch
+                  key={node.id}
+                  node={node}
+                  bookId={book.id}
+                  depth={0}
+                />
               ))}
             </ul>
           )}
@@ -144,6 +149,51 @@ export default async function AdminBookPage({
   );
 }
 
+/** Một đầu mục và toàn bộ nhánh dưới nó — mục lục sâu tối đa 3 tầng. */
+function TocBranch({
+  node,
+  bookId,
+  depth,
+}: {
+  node: TocNode;
+  bookId: number;
+  depth: number;
+}) {
+  return (
+    <li className={depth === 0 ? "mb-1" : undefined}>
+      {/* Bấm vào đầu mục mở thẳng màn hình sửa tại đúng đầu mục đó */}
+      <Link
+        href={`/admin/books/${bookId}/edit?toc=${node.id}`}
+        style={{ paddingLeft: 8 + depth * 20 }}
+        className={[
+          "flex items-baseline gap-2 rounded-md py-1 pr-2 transition",
+          "hover:bg-[var(--cp-primary-soft)] hover:text-[var(--cp-primary)]",
+          depth === 0
+            ? "font-medium"
+            : depth === 1
+              ? ""
+              : "text-[var(--cp-text-muted)]",
+        ].join(" ")}
+      >
+        <span>{node.title}</span>
+      </Link>
+
+      {node.children.length > 0 && (
+        <ul>
+          {node.children.map((child) => (
+            <TocBranch
+              key={child.id}
+              node={child}
+              bookId={bookId}
+              depth={depth + 1}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex gap-2">
@@ -153,20 +203,3 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function PageBadge({
-  node,
-}: {
-  node: { pageFrom: number | null; pageTo: number | null };
-}) {
-  if (node.pageFrom == null) {
-    return (
-      <span className="text-xs text-[var(--cp-text-muted)]">(chưa gán trang)</span>
-    );
-  }
-  return (
-    <span className="text-xs text-[var(--cp-text-muted)]">
-      trang {node.pageFrom}
-      {node.pageTo !== node.pageFrom && `–${node.pageTo}`}
-    </span>
-  );
-}

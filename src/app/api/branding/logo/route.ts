@@ -3,7 +3,7 @@ import { mkdir, readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
-import { getApiAdmin } from "@/lib/auth";
+import { getApiManager } from "@/lib/auth";
 import { resolveUploadPath, saveUploadedFile } from "@/lib/upload";
 
 const BRANDING_DIR = "branding";
@@ -29,7 +29,7 @@ async function findLogo(): Promise<{ full: string; ext: string } | null> {
   if (!dir) return null;
 
   try {
-    const files = await readdir(dir);
+    const files = await readdir(/* turbopackIgnore: true */ dir);
     const match = files.find((f) => f.startsWith("logo."));
     if (!match) return null;
     return { full: path.join(dir, match), ext: path.extname(match).toLowerCase() };
@@ -44,12 +44,12 @@ export async function GET() {
     return NextResponse.json({ error: "Chưa có logo" }, { status: 404 });
   }
 
-  const fileStat = await stat(logo.full).catch(() => null);
+  const fileStat = await stat(/* turbopackIgnore: true */ logo.full).catch(() => null);
   if (!fileStat?.isFile()) {
     return NextResponse.json({ error: "Chưa có logo" }, { status: 404 });
   }
 
-  const stream = createReadStream(logo.full);
+  const stream = createReadStream(/* turbopackIgnore: true */ logo.full);
   return new NextResponse(
     Readable.toWeb(stream) as unknown as ReadableStream,
     {
@@ -67,9 +67,13 @@ export async function GET() {
 
 /** Đổi logo. Chỉ admin. */
 export async function POST(request: NextRequest) {
-  const admin = await getApiAdmin();
-  if (!admin) {
-    return NextResponse.json({ error: "Không có quyền" }, { status: 403 });
+  // Đổi logo là việc của quản lý, không phải của quản trị viên
+  const manager = await getApiManager();
+  if (!manager) {
+    return NextResponse.json(
+      { error: "Chỉ tài khoản quản lý mới đổi được logo" },
+      { status: 403 },
+    );
   }
 
   const form = await request.formData().catch(() => null);
@@ -97,16 +101,16 @@ export async function POST(request: NextRequest) {
   if (!dir) {
     return NextResponse.json({ error: "Đường dẫn không hợp lệ" }, { status: 500 });
   }
-  await mkdir(dir, { recursive: true });
+  await mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
 
   // Xóa logo cũ trước, kể cả khi nó có đuôi khác — nếu không sẽ còn cả
   // logo.png lẫn logo.svg và không biết cái nào được dùng.
   try {
-    const files = await readdir(dir);
+    const files = await readdir(/* turbopackIgnore: true */ dir);
     await Promise.all(
       files
         .filter((f) => f.startsWith("logo."))
-        .map((f) => unlink(path.join(dir, f)).catch(() => {})),
+        .map((f) => unlink(/* turbopackIgnore: true */ path.join(dir, f)).catch(() => {})),
     );
   } catch {
     // Thư mục chưa tồn tại — không sao
@@ -119,13 +123,17 @@ export async function POST(request: NextRequest) {
 
 /** Bỏ logo, quay về chữ 中 mặc định. */
 export async function DELETE() {
-  const admin = await getApiAdmin();
-  if (!admin) {
-    return NextResponse.json({ error: "Không có quyền" }, { status: 403 });
+  // Đổi logo là việc của quản lý, không phải của quản trị viên
+  const manager = await getApiManager();
+  if (!manager) {
+    return NextResponse.json(
+      { error: "Chỉ tài khoản quản lý mới đổi được logo" },
+      { status: 403 },
+    );
   }
 
   const logo = await findLogo();
-  if (logo) await unlink(logo.full).catch(() => {});
+  if (logo) await unlink(/* turbopackIgnore: true */ logo.full).catch(() => {});
 
   return NextResponse.json({ ok: true });
 }
