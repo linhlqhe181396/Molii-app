@@ -9,10 +9,19 @@ import { useEffect, useRef, useState } from "react";
  * còn ở trên trang; rời trang là mất. Đây là quyết định đã chốt trong bản
  * đặc tả (quy tắc số 26) — giáo viên không nghe lại phát âm của học viên.
  *
- * Phần AI chấm phát âm chưa làm. Khi làm, chỗ nối là hàm onRecorded bên
- * dưới: gửi tạm bản ghi lên dịch vụ chấm rồi xóa ngay sau khi có kết quả.
+ * Bản ghi được đưa ra ngoài qua onRecorded để chấm phát âm. Máy chủ chấm
+ * xong là xoá ngay, không lưu lại ở đâu.
  */
 interface Props {
+  /**
+   * Gọi ngay khi bấm dừng ghi, kèm bản ghi vừa xong.
+   *
+   * Cố ý giao ra NGOÀI thay vì tự gọi máy chủ ở đây: điểm số phải hiện ở
+   * góc trên của thẻ, cách xa nút ghi âm, nên chỉ có thành phần bao ngoài
+   * mới biết đặt nó vào đâu.
+   */
+  onRecorded?: (ban_ghi: Blob) => void;
+
   /**
    * Bản gọn: nút tròn và chữ nằm chung một hàng, không xuống dòng.
    *
@@ -22,10 +31,15 @@ interface Props {
   compact?: boolean;
 }
 
-export default function Recorder({ compact }: Props = {}) {
+export default function Recorder({ compact, onRecorded }: Props = {}) {
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const urlRef = useRef<string | null>(null);
+
+  // Giữ trong ref chứ không đọc thẳng: hàm onstop bên dưới được tạo một lần
+  // lúc bắt đầu ghi, đọc thẳng thì nó giữ mãi phiên bản cũ của hàm.
+  const goiRef = useRef(onRecorded);
+  goiRef.current = onRecorded;
 
   const [recording, setRecording] = useState(false);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
@@ -74,6 +88,7 @@ export default function Recorder({ compact }: Props = {}) {
         urlRef.current = url;
         setPlaybackUrl(url);
         stream.getTracks().forEach((t) => t.stop());
+        goiRef.current?.(blob);
       };
 
       recorder.start();

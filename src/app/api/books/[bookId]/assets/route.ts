@@ -28,7 +28,7 @@ export async function POST(
 
   const book = await db.book.findUnique({
     where: { id },
-    select: { pdfPath: true },
+    select: { folder: true },
   });
   if (!book) {
     return NextResponse.json({ error: "Không tìm thấy giáo trình" }, { status: 404 });
@@ -64,7 +64,7 @@ export async function POST(
   }
 
   // Để file cùng thư mục với giáo trình, để xóa giáo trình là dọn được hết
-  const folder = path.posix.dirname(book.pdfPath);
+  const folder = book.folder;
   const relativePath = `${folder}/assets/${randomUUID()}${ext}`;
 
   await saveUploadedFile(file, relativePath);

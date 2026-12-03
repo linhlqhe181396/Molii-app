@@ -165,8 +165,6 @@ export function Type1Editor({ bookId, content, onChange }: EditorProps) {
       <Prompt value={c.prompt ?? ""} onChange={(prompt) => set({ prompt })} />
 
       <div className="mb-3 rounded-lg bg-[var(--cp-warn-soft)] px-3 py-2 text-xs text-[var(--cp-warn)]">
-        Loại này không chấm điểm. Học viên nghe rồi tự ghi âm đọc lại. Phần AI
-        so sánh phát âm thuộc giai đoạn sau, hiện chưa hoạt động.
       </div>
 
       <div className="mb-3 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
@@ -343,8 +341,6 @@ export function Type2Editor({
       </AddButton>
 
       <p className="mt-3 text-xs leading-relaxed text-[var(--cp-text-muted)]">
-        Đáp án phải có dấu thanh. Khi chấm, hệ thống bỏ qua hoa/thường, khoảng
-        trắng và dấu câu, nhưng dấu thanh thì bắt buộc đúng.
       </p>
     </>
   );
@@ -768,8 +764,6 @@ function ChoiceQuestionsEditor({
       </AddButton>
 
       <p className="mt-3 text-xs text-[var(--cp-text-muted)]">
-        Tích vào ô tròn của lựa chọn đúng. Câu chưa tích đáp án sẽ luôn bị chấm
-        là sai.
       </p>
     </>
   );
@@ -945,8 +939,6 @@ export function Type9Editor({ bookId, content, onChange }: EditorProps) {
       />
 
       <p className="mt-2 text-xs leading-relaxed text-[var(--cp-text-muted)]">
-        Học viên sẽ thấy một trình phát có nút chạy, thanh tua, chỉnh tốc độ và
-        âm lượng. Không có câu hỏi, không chấm điểm.
       </p>
     </>
   );
@@ -979,7 +971,6 @@ export function Type10Editor({ bookId, content, onChange }: EditorProps) {
       />
 
       <p className="mt-2 text-xs leading-relaxed text-[var(--cp-text-muted)]">
-        Học viên bấm vào ảnh sẽ mở toàn màn hình, phóng to thu nhỏ được.
       </p>
     </>
   );

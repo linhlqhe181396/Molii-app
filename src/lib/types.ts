@@ -257,13 +257,21 @@ export interface BlockDto {
   blockType: BlockType;
   heading: string | null;
   placement: Placement;
-  anchorPage: number;
-  flowOrder: number | null;
+  /** Chỉ dùng cho placement = 'de': ngang theo phần trăm bề rộng trang */
   posXPct: number | null;
-  posYPct: number | null;
+  /** Chỉ dùng cho placement = 'de': dọc theo ĐIỂM ẢNH tính từ mép trên trang */
+  posYPx: number | null;
   widthPct: number | null;
   /** Chiều cao admin tự kéo (điểm ảnh). null = tự co theo nội dung. */
   heightPx: number | null;
+  /** Kiểu chữ áp cho cả ô — null = theo mặc định của trang */
+  fontKey: string | null;
+  fontSize: number | null;
+  textColor: string | null;
+  /** Căn lề phần nhập chữ trong ô: 'left' | 'center' | 'right' | null */
+  textAlign: string | null;
+  /** Kiểu chữ bật thêm, ghép bằng dấu phẩy: 'b','i','u','s' */
+  textFlags: string | null;
   content: BlockContent;
   answerKey?: BlockAnswerKey;
 }

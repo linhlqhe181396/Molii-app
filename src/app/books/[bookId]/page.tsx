@@ -131,7 +131,8 @@ function TocItem({
 }) {
   // Đầu mục cha không có trang riêng vẫn bấm được — hệ thống sẽ tự nhảy
   // xuống đầu mục con đầu tiên (quy tắc số 5).
-  const openable = node.pageCount > 0 || node.children.some((c) => c.pageCount > 0);
+  // Mọi đầu mục đều là một trang thật, nên đầu mục nào cũng mở được
+  const openable = true;
 
   return (
     <li>

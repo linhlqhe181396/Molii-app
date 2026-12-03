@@ -5,7 +5,6 @@ import { ROLE_LABELS } from "@/lib/roles";
 import { toDto } from "@/lib/blocks";
 import { db } from "@/lib/db";
 import { firstReadableEntry, getTocTree } from "@/lib/toc";
-import { fileUrl } from "@/lib/upload";
 import type { BlockDto } from "@/lib/types";
 import AssignEditor from "./AssignEditor";
 
@@ -49,17 +48,24 @@ export default async function AssignPage({
 
   if (!cls || !book || book.deletedAt) notFound();
 
-  const [tree, rows, cuts] = await Promise.all([
+  const [tree, rows, entries] = await Promise.all([
     getTocTree(bid),
     db.exerciseBlock.findMany({
       where: { bookId: bid },
-      orderBy: [{ anchorPage: "asc" }, { flowOrder: "asc" }, { id: "asc" }],
+      orderBy: { id: "asc" },
     }),
-    db.pageCut.findMany({
+    db.tocEntry.findMany({
       where: { bookId: bid },
-      select: { pageNumber: true, fromPct: true, toPct: true },
+      select: { id: true, contentJson: true, canvasHeight: true },
     }),
   ]);
+
+  // Nội dung mọi trang, tra theo mã đầu mục. Gửi hết một lượt thay vì gọi lại
+  // mỗi lần đổi đầu mục — một cuốn giáo trình chữ nhẹ hơn nhiều so với PDF.
+  const pages: Record<number, { contentJson: string | null; canvasHeight: number }> = {};
+  for (const e of entries) {
+    pages[e.id] = { contentJson: e.contentJson, canvasHeight: e.canvasHeight };
+  }
 
   // false = KHÔNG kèm đáp án. Màn hình này chỉ để nhìn và chọn, không cần
   // đáp án, nên không có lý do gì gửi đáp án xuống trình duyệt.
@@ -94,9 +100,8 @@ export default async function AssignPage({
         classNameText={cls.name}
         bookId={bid}
         bookTitle={book.title}
-        pdfUrl={fileUrl(book.pdfPath)}
+        pages={pages}
         tree={tree}
-        cuts={cuts}
         blocksByEntry={blocksByEntry}
         initialEntryId={first?.id ?? null}
         students={cls.students}

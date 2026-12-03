@@ -1,12 +1,13 @@
 // Ghi chú và bôi đen của học viên trên giáo trình.
 //
-// TOẠ ĐỘ: mọi thứ lưu theo PHẦN TRĂM của trang gốc, giống ô bài tập. Lưu
-// theo điểm ảnh thì đổi cỡ cửa sổ một cái là lệch hết, còn phần trăm thì
-// màn hình to nhỏ cỡ nào cũng nằm đúng chỗ.
+// NEO VÀO ĐẦU MỤC, không phải vào số trang: mỗi đầu mục là một trang riêng.
 //
-// KHÔNG DỰA VÀO LỚP CHỮ CỦA PDF. Phần lớn giáo trình là ảnh scan, không có
-// chữ để bắt vào. Vì vậy bôi đen ở đây là VẼ MỘT DẢI MÀU lên trang chứ
-// không phải chọn chữ — người dùng kéo tới đâu, dải màu tới đó.
+// TOẠ ĐỘ: ngang theo PHẦN TRĂM bề rộng trang, dọc theo ĐIỂM ẢNH từ mép trên.
+// Dọc không dùng phần trăm được nữa vì trang dài ra được — admin soạn thêm
+// một đoạn là mọi ghi chú tụt hết chỗ.
+//
+// BÔI ĐEN LÀ VẼ MỘT DẢI MÀU lên trang chứ không phải chọn chữ. Người dùng kéo
+// tới đâu, dải màu tới đó.
 
 import "server-only";
 
@@ -17,21 +18,21 @@ export type AnnotationKind = "note" | "highlight";
 /** Vị trí của một chấm ghi chú. */
 export interface NoteAnchor {
   xPct: number;
-  yPct: number;
+  yPx: number;
 }
 
 /** Vị trí và kích thước của một dải bôi đen. */
 export interface HighlightAnchor {
   xPct: number;
-  yPct: number;
+  yPx: number;
   widthPct: number;
-  heightPct: number;
+  heightPx: number;
 }
 
 export interface AnnotationDto {
   id: number;
   kind: AnnotationKind;
-  pageNumber: number;
+  tocEntryId: number;
   /** NoteAnchor hoặc HighlightAnchor tùy kind */
   anchor: NoteAnchor | HighlightAnchor;
   body: string | null;
@@ -46,13 +47,13 @@ export async function getAnnotations(
 ): Promise<AnnotationDto[]> {
   const rows = await db.annotation.findMany({
     where: { studentId: userId, bookId },
-    orderBy: [{ pageNumber: "asc" }, { id: "asc" }],
+    orderBy: { id: "asc" },
   });
 
   return rows.map((r) => ({
     id: r.id,
     kind: r.kind as AnnotationKind,
-    pageNumber: r.pageNumber,
+    tocEntryId: r.tocEntryId,
     anchor: safeAnchor(r.anchorJson),
     body: r.body,
     color: r.color,
@@ -69,11 +70,11 @@ export async function getAnnotations(
 function safeAnchor(json: string): NoteAnchor | HighlightAnchor {
   try {
     const parsed = JSON.parse(json);
-    if (typeof parsed?.xPct === "number" && typeof parsed?.yPct === "number") {
+    if (typeof parsed?.xPct === "number" && typeof parsed?.yPx === "number") {
       return parsed;
     }
   } catch {
     // rơi xuống giá trị mặc định bên dưới
   }
-  return { xPct: 2, yPct: 2 };
+  return { xPct: 2, yPx: 8 };
 }

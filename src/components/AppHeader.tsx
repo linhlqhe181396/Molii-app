@@ -57,7 +57,7 @@ export default function AppHeader({ trail, username, roleLabel }: Props) {
     <>
       <BrandLogo size={38} />
       <span className="text-[0.95rem] font-semibold tracking-tight">
-        Molii Notebook
+        Chinese Practice
       </span>
     </>
   );

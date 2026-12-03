@@ -9,9 +9,9 @@
 import "server-only";
 
 import { createWriteStream } from "node:fs";
-import { mkdir, open, rm, unlink } from "node:fs/promises";
+import { mkdir, rm, unlink } from "node:fs/promises";
 import path from "node:path";
-import { Readable, Transform } from "node:stream";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 
@@ -76,107 +76,6 @@ export async function saveUploadedFile(
   return relativePath;
 }
 
-/**
- * Ghi thẳng phần thân của một yêu cầu HTTP xuống ổ đĩa.
- *
- * Dùng cho file giáo trình. File lớn KHÔNG đi qua request.formData() nữa:
- * hàm đó phải phân tích định dạng multipart, và với file vài chục MB thì
- * nó hỏng giữa chừng, trả về đúng một câu "dữ liệu không hợp lệ" mà không
- * nói được hỏng ở đâu. Gửi thẳng byte thô rồi đổ vào file thì không có gì
- * để hỏng, và thanh tiến độ vẫn chạy như cũ.
- *
- * @returns số byte đã ghi
- */
-export async function saveRequestBodyToFile(
-  body: ReadableStream<Uint8Array>,
-  relativePath: string,
-): Promise<number> {
-  const full = resolveUploadPath(relativePath);
-  if (!full) throw new Error("Đường dẫn không hợp lệ");
-
-  await mkdir(/* turbopackIgnore: true */ path.dirname(full), { recursive: true });
-
-  let bytes = 0;
-  const counter = new Transform({
-    transform(chunk, _enc, cb) {
-      bytes += chunk.length;
-      cb(null, chunk);
-    },
-  });
-
-  await pipeline(
-    Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
-    counter,
-    createWriteStream(/* turbopackIgnore: true */ full),
-  );
-
-  return bytes;
-}
-
-/**
- * Kiểm tra file vừa ghi có đúng là PDF NGUYÊN VẸN không.
- *
- * Kiểm hai đầu:
- *   • 5 byte đầu phải là "%PDF-" — đúng loại file. Đuôi file và kiểu MIME do
- *     trình duyệt khai báo nên đổi được dễ dàng, còn 5 byte này nằm trong
- *     chính nội dung file.
- *   • Gần cuối file phải có "%%EOF" — đủ độ dài. Một file bị cắt cụt giữa
- *     chừng vẫn có "%PDF-" ở đầu, nên nếu chỉ kiểm đầu thì file hỏng vẫn lọt
- *     qua, và mãi tới lúc mở giáo trình mới phát hiện ra.
- */
-export async function checkPdfFile(
-  relativePath: string,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const full = resolveUploadPath(relativePath);
-  if (!full) return { ok: false, reason: "đường dẫn không hợp lệ" };
-
-  let handle;
-  try {
-    handle = await open(/* turbopackIgnore: true */ full, "r");
-  } catch {
-    return { ok: false, reason: "không tìm thấy file trên ổ đĩa" };
-  }
-
-  try {
-    const { size } = await handle.stat();
-    if (size < 100) return { ok: false, reason: "file rỗng hoặc quá nhỏ" };
-
-    const head = Buffer.alloc(5);
-    await handle.read(head, 0, 5, 0);
-    if (head.toString("latin1") !== "%PDF-") {
-      return { ok: false, reason: "không phải file PDF" };
-    }
-
-    // Dấu kết thúc nằm ở cuối, nhưng có thể có vài byte rác phía sau nên
-    // đọc rộng ra 2KB cuối cho chắc.
-    const tailLength = Math.min(2048, size);
-    const tail = Buffer.alloc(tailLength);
-    await handle.read(tail, 0, tailLength, size - tailLength);
-    if (!tail.toString("latin1").includes("%%EOF")) {
-      return {
-        ok: false,
-        reason: "file bị thiếu phần cuối, tức là chưa tải lên xong",
-      };
-    }
-
-    return { ok: true };
-  } finally {
-    await handle.close();
-  }
-}
-
-/** Bản rút gọn, dùng ở chỗ chỉ cần biết đúng hay sai. */
-export async function looksLikePdfFile(relativePath: string): Promise<boolean> {
-  return (await checkPdfFile(relativePath)).ok;
-}
-
-/** Thư mục của một giáo trình có đúng dạng do hệ thống sinh ra không. */
-export function isValidBookFolder(folder: string): boolean {
-  return /^books\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
-    folder,
-  );
-}
-
 /** Xóa file, bỏ qua nếu file không tồn tại. */
 export async function deleteUploadedFile(relativePath: string): Promise<void> {
   const full = resolveUploadPath(relativePath);
@@ -209,13 +108,5 @@ export function fileUrl(relativePath: string): string {
   return `/api/files/${relativePath}`;
 }
 
-/** Kiểm tra phần mở rộng và dung lượng. */
-export const MAX_PDF_BYTES = 300 * 1024 * 1024; // 300MB
-export const MAX_MEDIA_BYTES = 30 * 1024 * 1024; // 30MB cho ảnh và âm thanh
-
-export function isPdf(file: File): boolean {
-  return (
-    file.type === "application/pdf" ||
-    file.name.toLowerCase().endsWith(".pdf")
-  );
-}
+/** Giới hạn dung lượng ảnh và âm thanh đính kèm. */
+export const MAX_MEDIA_BYTES = 30 * 1024 * 1024;

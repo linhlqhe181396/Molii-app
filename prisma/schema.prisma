@@ -96,8 +96,13 @@ model User {
 model Book {
   id          Int       @id @default(autoincrement())
   title       String
-  pdfPath     String
-  pageCount   Int
+
+  /// Thư mục riêng chứa mọi file của giáo trình này, dạng "books/<mã ngẫu
+  /// nhiên>". Trước đây suy ra từ đường dẫn file PDF; giờ không còn PDF nên
+  /// phải ghi thẳng. Nhờ có nó, xóa hẳn một giáo trình là xóa đúng một thư
+  /// mục, không sót file mồ côi.
+  folder      String    @default("")
+
   lessonCount Int?
   publisher   String?
   isbn        String?
@@ -112,8 +117,6 @@ model Book {
   coverAsset   MediaAsset? @relation("BookCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
 
   tocEntries  TocEntry[]
-  pages       TocEntryPage[]
-  cuts        PageCut[]
   blocks      ExerciseBlock[]
   assets      MediaAsset[]          @relation("BookAssets")
   assignments Assignment[]
@@ -136,54 +139,24 @@ model TocEntry {
   parent   TocEntry?  @relation("TocTree", fields: [parentId], references: [id], onDelete: Cascade)
   children TocEntry[] @relation("TocTree")
 
-  pages    TocEntryPage[]
+  /// NỘI DUNG SOẠN của đầu mục này — mỗi đầu mục là MỘT TRANG.
+  ///
+  /// Chuỗi JSON mô tả danh sách khối: đoạn văn, ảnh, bảng, ô bài tập chèn.
+  /// Xem src/lib/pageContent.ts. Null = trang trắng, chưa soạn gì.
+  contentJson String?
+
+  /// Chiều cao trang, tính bằng điểm ảnh.
+  ///
+  /// Trang KHÔNG có kích thước cố định như tờ giấy. Nội dung dài tới đâu thì
+  /// trang cao tới đó; ngoài ra admin kéo dài thêm được, và kéo một ô bài tập
+  /// "đè" xuống quá đáy cũng tự nới ra. Con số này là mức TỐI THIỂU.
+  canvasHeight Int @default(900)
+
   blocks   ExerciseBlock[]
   progress StudentBookProgress[]
+  annotations Annotation[]
 
   @@index([bookId, parentId, sortOrder])
-}
-
-model TocEntryPage {
-  id         Int      @id @default(autoincrement())
-  tocEntryId Int
-  tocEntry   TocEntry @relation(fields: [tocEntryId], references: [id], onDelete: Cascade)
-  bookId     Int
-  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  pageNumber Int
-  sortOrder  Int      @default(0)
-
-  // Quy tắc số 6 (bản sửa): một trang chỉ thuộc tối đa MỘT đầu mục lớn.
-  // Trong cùng một đầu mục lớn thì đầu mục con và đầu mục nhỏ được phép dùng
-  // chung trang với nó — "Bài 1" giữ trang 1–10, "1.1 Ngữ âm" giữ trang 1–3
-  // là hợp lệ. Vì vậy KHÔNG còn ràng buộc duy nhất theo (giáo trình, trang)
-  // ở tầng cơ sở dữ liệu nữa; việc chặn hai đầu mục lớn giành nhau một trang
-  // do hàm setPageRange trong src/lib/toc.ts đảm nhiệm.
-  @@index([bookId, pageNumber])
-  @@index([tocEntryId, sortOrder])
-}
-
-/// Một dải bị CẮT BỎ khỏi một trang giáo trình.
-///
-/// File PDF gốc KHÔNG bị sửa. Chỉ ghi lại "trang này, từ bao nhiêu phần trăm
-/// tới bao nhiêu phần trăm thì đừng hiện". Lúc vẽ, trang được vẽ thành nhiều
-/// lát và bỏ qua những dải này, nên hai phần còn lại tự nối liền nhau.
-///
-/// Làm vậy vì ba lý do: sửa thẳng vào file PDF thì không hoàn tác được; toạ
-/// độ các ô bài tập đã đặt sẽ lệch hết; và ghi lại file mấy trăm MB mỗi lần
-/// cắt một dải là quá tốn.
-model PageCut {
-  id         Int      @id @default(autoincrement())
-  bookId     Int
-  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  pageNumber Int
-
-  /// Tính theo phần trăm chiều cao trang gốc, 0 là mép trên
-  fromPct Float
-  toPct   Float
-
-  createdAt DateTime @default(now())
-
-  @@index([bookId, pageNumber])
 }
 
 model MediaAsset {
@@ -219,22 +192,51 @@ model ExerciseBlock {
   blockType Int
   heading   String?
 
-  /// 'chen' (tách nội dung làm đôi) | 'de' (đè lên trang)
-  placement  String
-  anchorPage Int
+  /// 'chen' | 'de'
+  ///
+  /// chen — ô nằm TRONG dòng chảy nội dung, như một đoạn văn. Vị trí của nó
+  ///        do chính nội dung trang quyết định (một khối kind:"exercise"
+  ///        trong contentJson của đầu mục), nên không cần toạ độ.
+  /// de   — ô nằm ĐÈ lên trang ở một chỗ cố định, dùng toạ độ bên dưới.
+  placement String
 
-  /// Dùng cho placement = 'chen': vị trí trong dải cuộn
-  flowOrder Int?
+  /// Chỉ dùng cho 'de'. Ngang tính theo PHẦN TRĂM bề rộng trang; dọc tính
+  /// theo ĐIỂM ẢNH từ mép trên.
+  ///
+  /// Vì sao dọc không dùng phần trăm nữa: trang bây giờ dài ra được. Lưu theo
+  /// phần trăm thì chỉ cần admin gõ thêm một đoạn văn là mọi ô đè tụt hết chỗ.
+  posXPct Float?
+  posYPx  Int?
 
-  /// Dùng cho placement = 'de': vị trí theo PHẦN TRĂM, không phải pixel,
-  /// để ô bài tập không lệch khi phóng to/thu nhỏ.
-  posXPct  Float?
-  posYPct  Float?
   widthPct Float?
 
   /// Chiều cao do admin tự kéo, tính bằng điểm ảnh.
   /// Để trống = cao bao nhiêu tùy nội dung bên trong, như mặc định.
   heightPx Int?
+
+  /// Kiểu chữ áp cho TOÀN BỘ ô: 'sans' | 'serif' | 'han' | 'mono'.
+  ///
+  /// Áp cho cả ô chứ không bôi lẻ từng chữ, vì các ô nhập bên trong ô bài
+  /// tập là ô nhập trơn — trình duyệt không cho nửa dòng một kiểu chữ. Đủ
+  /// dùng cho việc thường gặp nhất: cho ô này chữ Hán to hơn.
+  fontKey   String?
+  fontSize  Int?
+  textColor String?
+
+  /// Kiểu chữ bật thêm cho phần NHẬP CHỮ, ghép bằng dấu phẩy trong các giá
+  /// trị: 'b' (đậm), 'i' (nghiêng), 'u' (gạch chân), 's' (gạch ngang).
+  ///
+  /// Gộp vào MỘT cột thay vì bốn cột đúng/sai: bốn cột chỉ để bật tắt bốn thứ
+  /// cùng loại thì mỗi lần thêm một kiểu chữ mới lại phải đổi cấu trúc cơ sở
+  /// dữ liệu. Chuỗi này chỉ đọc theo danh sách cho phép nên không sợ dữ liệu lạ.
+  textFlags String?
+
+  /// Căn lề cho phần NHẬP CHỮ trong ô: 'left' | 'center' | 'right'.
+  ///
+  /// Chỉ tác động lên các ô nhập, không đụng tới nhãn hay nút bấm của ô bài
+  /// tập — cùng cơ chế với ba cột ở trên, xem BlockTextScope.
+  /// Để trống = theo mặc định của trình duyệt (trái).
+  textAlign String?
 
   /// Đề bài — ĐƯỢC PHÉP gửi về trình duyệt
   contentJson String
@@ -249,7 +251,7 @@ model ExerciseBlock {
   attemptBlocks AttemptBlock[]
   drafts       AnswerDraft[]
 
-  @@index([tocEntryId, anchorPage, flowOrder])
+  @@index([tocEntryId])
   @@index([bookId])
 }
 
@@ -456,11 +458,14 @@ model Annotation {
   bookId    Int
   book      Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
 
-  pageNumber Int
+  /// Ghi chú neo vào ĐẦU MỤC, không còn neo vào số trang.
+  tocEntryId Int
+  tocEntry   TocEntry @relation(fields: [tocEntryId], references: [id], onDelete: Cascade)
+
   /// 'highlight' | 'note'
   kind String
 
-  /// Toạ độ vùng bôi đen / vị trí note, lưu theo phần trăm
+  /// Toạ độ: ngang theo phần trăm, dọc theo điểm ảnh — cùng lý do với ô đè.
   anchorJson String
 
   /// Chữ đã bôi đen — lưới an toàn để dò lại vị trí nếu toạ độ hỏng
@@ -472,7 +477,7 @@ model Annotation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([studentId, bookId, pageNumber])
+  @@index([studentId, bookId, tocEntryId])
 }
 
 model StudentBookProgress {

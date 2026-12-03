@@ -33,24 +33,11 @@ export default async function AdminBookPage({
     include: { coverAsset: true },
   });
 
-  const [tree, assignmentCount] = await Promise.all([
+  const [tree, assignmentCount, entryCount] = await Promise.all([
     getTocTree(id),
     db.assignment.count({ where: { bookId: id } }),
+    db.tocEntry.count({ where: { bookId: id } }),
   ]);
-  // Đếm số TRANG KHÁC NHAU đã được gán. Đầu mục con dùng chung trang với
-  // đầu mục lớn nên cộng dồn từng đầu mục sẽ ra con số lớn hơn cả số trang
-  // của cuốn sách.
-  const assignedPages = new Set<number>();
-  const collect = (nodes: typeof tree) => {
-    for (const n of nodes) {
-      if (n.pageFrom != null && n.pageTo != null) {
-        for (let p = n.pageFrom; p <= n.pageTo; p++) assignedPages.add(p);
-      }
-      collect(n.children);
-    }
-  };
-  collect(tree);
-  const totalAssigned = assignedPages.size;
 
   return (
     <>
@@ -84,7 +71,7 @@ export default async function AdminBookPage({
             <h1 className="text-lg font-semibold">{book.title}</h1>
 
             <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-              <Row label="Số trang" value={String(book.pageCount)} />
+              <Row label="Số đầu mục" value={String(entryCount)} />
               <Row
                 label="Số bài"
                 value={book.lessonCount != null ? String(book.lessonCount) : "—"}
@@ -99,10 +86,7 @@ export default async function AdminBookPage({
                     : "—"
                 }
               />
-              <Row
-                label="Trang đã gán mục lục"
-                value={`${totalAssigned} / ${book.pageCount}`}
-              />
+
             </dl>
 
             <BookActions
@@ -120,9 +104,7 @@ export default async function AdminBookPage({
 
           {tree.length === 0 ? (
             <p className="py-6 text-center text-sm text-[var(--cp-text-muted)]">
-              Chưa có đầu mục nào. Bấm &ldquo;Sửa giáo trình&rdquo; để tạo mục lục.
-              <br />
-              Học viên chỉ xem được những trang đã nằm trong một đầu mục.
+              Chưa có đầu mục nào. Bấm &ldquo;Soạn giáo trình&rdquo; để bắt đầu.
             </p>
           ) : (
             <ul className="text-sm">
@@ -137,12 +119,6 @@ export default async function AdminBookPage({
             </ul>
           )}
 
-          {totalAssigned < book.pageCount && (
-            <p className="mt-4 rounded-lg border border-[var(--cp-warn)] bg-[var(--cp-warn-soft)] px-3 py-2 text-xs text-[var(--cp-warn)]">
-              Còn {book.pageCount - totalAssigned} trang chưa thuộc đầu mục nào.
-              Học viên sẽ không nhìn thấy những trang đó.
-            </p>
-          )}
         </div>
       </main>
     </>

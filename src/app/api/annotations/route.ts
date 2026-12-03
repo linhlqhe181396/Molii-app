@@ -5,14 +5,14 @@ import { db } from "@/lib/db";
 
 const CreateSchema = z.object({
   bookId: z.number().int(),
-  pageNumber: z.number().int().min(1),
+  tocEntryId: z.number().int(),
   kind: z.enum(["note", "highlight"]),
-  /** Toạ độ theo phần trăm trang gốc */
+  /** Ngang theo phần trăm bề rộng trang, dọc theo điểm ảnh từ mép trên */
   anchor: z.object({
     xPct: z.number().min(0).max(100),
-    yPct: z.number().min(0).max(100),
+    yPx: z.number().min(0).max(50_000),
     widthPct: z.number().min(0).max(100).optional(),
-    heightPct: z.number().min(0).max(100).optional(),
+    heightPx: z.number().min(0).max(2000).optional(),
   }),
   body: z.string().max(4000).nullable().optional(),
   color: z.string().max(20).nullable().optional(),
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     data: {
       studentId: user.userId,
       bookId: d.bookId,
-      pageNumber: d.pageNumber,
+      tocEntryId: d.tocEntryId,
       kind: d.kind,
       anchorJson: JSON.stringify(d.anchor),
       body: d.body ?? null,
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
     annotation: {
       id: created.id,
       kind: created.kind,
-      pageNumber: created.pageNumber,
+      tocEntryId: created.tocEntryId,
       anchor: d.anchor,
       body: created.body,
       color: created.color,

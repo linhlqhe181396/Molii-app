@@ -12,13 +12,23 @@ const UpdateSchema = z.object({
   /** Đáp án — không bao giờ gửi ngược về trình duyệt của học viên */
   answerKey: z.unknown().optional(),
   posXPct: z.number().min(0).max(100).nullable().optional(),
-  posYPct: z.number().min(0).max(100).nullable().optional(),
+  posYPx: z.number().int().min(0).max(50_000).nullable().optional(),
   widthPct: z.number().min(5).max(100).nullable().optional(),
   /** null = trả về chế độ tự co theo nội dung */
   heightPx: z.number().int().min(60).max(4000).nullable().optional(),
-  flowOrder: z.number().int().nullable().optional(),
-  /** Kéo ô bài tập sang trang khác trong cùng đầu mục */
-  anchorPage: z.number().int().min(1).optional(),
+  /** Định dạng chữ áp cho cả ô */
+  fontKey: z.enum(["sans", "serif", "han", "mono"]).nullable().optional(),
+  fontSize: z.number().int().min(10).max(96).nullable().optional(),
+  textColor: z.string().max(30).nullable().optional(),
+  /** Căn lề cho phần nhập chữ trong ô */
+  textAlign: z.enum(["left", "center", "right"]).nullable().optional(),
+  /** Đậm/nghiêng/gạch chân/gạch ngang, ghép bằng dấu phẩy */
+  textFlags: z
+    .string()
+    .max(20)
+    .regex(/^[bius,]*$/)
+    .nullable()
+    .optional(),
 });
 
 export async function PATCH(
@@ -46,37 +56,15 @@ export async function PATCH(
     content,
     answerKey,
     posXPct,
-    posYPct,
+    posYPx,
     widthPct,
     heightPx,
-    flowOrder,
-    anchorPage,
+    fontKey,
+    fontSize,
+    textColor,
+    textAlign,
+    textFlags,
   } = parsed.data;
-
-  // Kéo sang trang khác thì trang đích phải thuộc cùng đầu mục, nếu không
-  // ô bài tập sẽ neo vào trang mà học viên không nhìn thấy.
-  if (anchorPage !== undefined) {
-    const block = await db.exerciseBlock.findUnique({
-      where: { id },
-      select: { tocEntryId: true },
-    });
-    if (!block) {
-      return NextResponse.json(
-        { error: "Không tìm thấy ô bài tập" },
-        { status: 404 },
-      );
-    }
-    const page = await db.tocEntryPage.findFirst({
-      where: { tocEntryId: block.tocEntryId, pageNumber: anchorPage },
-      select: { id: true },
-    });
-    if (!page) {
-      return NextResponse.json(
-        { error: `Trang ${anchorPage} không thuộc đầu mục này` },
-        { status: 400 },
-      );
-    }
-  }
 
   // Sửa NỘI DUNG hay ĐÁP ÁN thì mọi kết quả cũ của ô này phải bị xóa ngay:
   // điểm số chỉ có nghĩa khi gắn với đúng đề bài sinh ra nó.
@@ -117,11 +105,14 @@ export async function PATCH(
         ? { answerKeyJson: answerKey === null ? null : stringifyJson(answerKey) }
         : {}),
       ...(posXPct !== undefined ? { posXPct } : {}),
-      ...(posYPct !== undefined ? { posYPct } : {}),
+      ...(posYPx !== undefined ? { posYPx } : {}),
       ...(widthPct !== undefined ? { widthPct } : {}),
       ...(heightPx !== undefined ? { heightPx } : {}),
-      ...(flowOrder !== undefined ? { flowOrder } : {}),
-      ...(anchorPage !== undefined ? { anchorPage } : {}),
+      ...(fontKey !== undefined ? { fontKey } : {}),
+      ...(fontSize !== undefined ? { fontSize } : {}),
+      ...(textColor !== undefined ? { textColor } : {}),
+      ...(textAlign !== undefined ? { textAlign } : {}),
+      ...(textFlags !== undefined ? { textFlags } : {}),
     },
   });
 

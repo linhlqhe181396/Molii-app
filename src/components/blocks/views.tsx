@@ -11,12 +11,14 @@ import AudioPlayer from "../media/AudioPlayer";
 import PlayButton from "../media/PlayButton";
 import ImageZoom from "../media/ImageZoom";
 import Recorder from "../media/Recorder";
+import { HuyDiem, useChamPhatAm } from "../media/DiemPhatAm";
 import { fileUrlFromId } from "./assetUrl";
 import type {
   BlockAnswers,
   BlockContent,
   BlockType,
   Type1Content,
+  Type1Item,
   Type2Content,
   Type3Content,
   Type4Content,
@@ -88,43 +90,66 @@ export function Type1View({ content }: ViewProps) {
 
       <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
         {items.map((item, i) => (
-          <div key={i} className="cp-card p-3">
-            <div className="mb-2 flex items-center gap-2">
-              <QuestionNum n={i + 1} />
-              {item.text && (
-                <span className="cn truncate text-base font-medium">
-                  {item.text}
-                </span>
-              )}
-            </div>
-
-            {item.imageAssetId && (
-              <ImageZoom
-                src={fileUrlFromId(item.imageAssetId)}
-                alt={item.text}
-                className="mb-2"
-              />
-            )}
-
-            {/* Dạng này chỉ cần nghe rồi nhắc lại, nên một nút phát là đủ.
-                Thanh chạy, tua ±5 giây, tốc độ và âm lượng chiếm chỗ hơn cả
-                nội dung thẻ mà gần như không ai dùng tới với đoạn âm thanh
-                dài vài giây. */}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {item.audioAssetId && (
-                <PlayButton src={fileUrlFromId(item.audioAssetId)} />
-              )}
-              <Recorder compact />
-            </div>
-          </div>
+          <TheNhacLai key={i} item={item} so={i + 1} />
         ))}
       </div>
 
       <p className="mt-3 rounded-lg bg-[var(--cp-warn-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--cp-warn)]">
-        Dạng này không chấm điểm. Nghe mẫu, tự ghi âm rồi nghe lại để so sánh.
-        Bản ghi không được lưu — rời khỏi trang là mất.
+        Nghe mẫu, bấm ghi âm rồi bấm lần nữa để dừng — điểm phát âm hiện ở góc
+        trên mỗi thẻ. Điểm này chỉ để tự soi, <b>không tính vào kết quả học
+        tập</b> và không được lưu lại. Bản ghi cũng không lưu: chấm xong là xoá.
       </p>
     </>
+  );
+}
+
+/**
+ * Một mục của dạng "Nghe và nhắc lại".
+ *
+ * Tách thành thành phần riêng vì mỗi mục có điểm riêng — để chung một chỗ
+ * thì ghi âm ở mục 3 sẽ làm điểm ở mục 1 nhấp nháy theo.
+ */
+function TheNhacLai({ item, so }: { item: Type1Item; so: number }) {
+  const { diem, dangCham, loi, cham } = useChamPhatAm(
+    item.text,
+    item.audioAssetId,
+  );
+
+  return (
+    <div className="cp-card p-3">
+      <div className="mb-2 flex items-center gap-2">
+        <QuestionNum n={so} />
+        {item.text && (
+          <span className="cn truncate text-base font-medium">
+            {item.text}
+          </span>
+        )}
+        {/* Điểm nằm ở góc trên bên phải, cách xa nút ghi âm: bấm xong mắt
+            nhìn lên đúng một chỗ cố định, không phải đi tìm. */}
+        <span className="ml-auto">
+          <HuyDiem diem={diem} dangCham={dangCham} loi={loi} />
+        </span>
+      </div>
+
+      {item.imageAssetId && (
+        <ImageZoom
+          src={fileUrlFromId(item.imageAssetId)}
+          alt={item.text}
+          className="mb-2"
+        />
+      )}
+
+      {/* Dạng này chỉ cần nghe rồi nhắc lại, nên một nút phát là đủ.
+          Thanh chạy, tua ±5 giây, tốc độ và âm lượng chiếm chỗ hơn cả
+          nội dung thẻ mà gần như không ai dùng tới với đoạn âm thanh
+          dài vài giây. */}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {item.audioAssetId && (
+          <PlayButton src={fileUrlFromId(item.audioAssetId)} />
+        )}
+        <Recorder compact onRecorded={cham} />
+      </div>
+    </div>
   );
 }
 

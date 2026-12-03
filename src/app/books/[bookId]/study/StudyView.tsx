@@ -2,70 +2,67 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import BlockView from "@/components/blocks/BlockView";
-import StaleNotice from "@/components/study/StaleNotice";
-import PdfPageFlow, { type SplitItem } from "@/components/pdf/PdfPageFlow";
-import { snapOutOfCuts } from "@/components/pdf/cutRanges";
+import PageRender, { PAGE_WIDTH_PX, PageMarks } from "@/components/page/PageRender";
+import BlockTextScope from "@/components/page/BlockTextScope";
 import AnnotationPanel, {
   type ToolMode,
 } from "@/components/study/AnnotationPanel";
+import StaleNotice from "@/components/study/StaleNotice";
 import {
   HIGHLIGHT_COLORS,
-  HIGHLIGHT_THICKNESS_PCT,
+  HIGHLIGHT_THICKNESS_PX,
   MIN_HIGHLIGHT_WIDTH_PCT,
   type AnnotationAnchor,
   type AnnotationDto,
 } from "@/components/study/annotations";
+import type { PageContent } from "@/lib/pageContent";
+import type { TocNode } from "@/lib/toc";
 import type { BlockDto } from "@/lib/types";
-
-interface NodeDto {
-  id: number;
-  title: string;
-  pageFrom: number | null;
-  pageTo: number | null;
-  pageCount: number;
-  children: NodeDto[];
-}
 
 interface Props {
   bookId: number;
-  pdfUrl: string;
-  tree: NodeDto[];
-  current: { id: number; title: string; pageFrom: number; pageTo: number };
+  tree: TocNode[];
+  current: { id: number; title: string };
   prev: { id: number; title: string } | null;
   next: { id: number; title: string } | null;
-  /** Ô bài tập và nội dung admin đã gắn vào đầu mục này */
+  content: PageContent;
+  canvasHeight: number;
   blocks: BlockDto[];
-  /** Ô bài tập đang mở ở chế độ được giao, và dòng tương ứng trong danh sách */
   assignedBlockId: number | null;
   assignedItemId: number | null;
-  /** Những dải admin đã cắt bỏ khỏi trang */
-  cuts: { pageNumber: number; fromPct: number; toPct: number }[];
-  /** Ghi chú và vệt bôi của chính học viên này, cả cuốn giáo trình */
   initialAnnotations: AnnotationDto[];
+  /** Dấu vân tay của trang lúc máy chủ dựng ra nó — xem pageSignature.ts */
+  watchSig: string;
 }
 
-/** Vệt bôi đang kéo dở, chưa lưu. */
 interface HighlightDraft {
-  page: number;
-  yPct: number;
+  yPx: number;
   x1: number;
   x2: number;
 }
 
+/**
+ * Màn hình học của học viên.
+ *
+ * Vẽ đúng cái admin đã soạn, bằng CHÍNH thành phần admin dùng để xem trước
+ * (PageRender). Hai hàm vẽ riêng cho hai bên thì sớm muộn cũng lệch nhau, và
+ * lệch ở đây nghĩa là admin xếp một đằng học viên thấy một nẻo.
+ */
 export default function StudyView({
   bookId,
-  pdfUrl,
   tree,
   current,
   prev,
   next,
+  content,
+  canvasHeight,
   blocks,
   assignedBlockId,
   assignedItemId,
-  cuts,
   initialAnnotations,
+  watchSig,
 }: Props) {
   const router = useRouter();
 
@@ -76,32 +73,27 @@ export default function StudyView({
   const [draft, setDraft] = useState<HighlightDraft | null>(null);
   const [focusNoteId, setFocusNoteId] = useState<number | null>(null);
 
-  /**
-   * Vào từ danh sách bài được giao thì cuộn thẳng tới đúng ô đó.
-   *
-   * Chờ một nhịp rồi mới cuộn: trang giáo trình vẽ bằng pdf.js, lúc React
-   * gắn xong thành phần này thì các trang PDF vẫn đang được vẽ, chiều cao còn
-   * thay đổi. Cuộn ngay lúc đó sẽ dừng ở một chỗ vô nghĩa.
-   */
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const flowRef = useRef<HTMLDivElement>(null);
+  const [flowHeight, setFlowHeight] = useState(0);
+
   useEffect(() => {
-    if (assignedBlockId == null) return;
+    const el = flowRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setFlowHeight(el.offsetHeight));
+    ro.observe(el);
+    setFlowHeight(el.offsetHeight);
+    return () => ro.disconnect();
+  }, [current.id]);
 
-    let tries = 0;
-    const timer = setInterval(() => {
-      const el = document.getElementById(`block-${assignedBlockId}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        clearInterval(timer);
-        return;
-      }
-      // Vẽ mãi không xong thì thôi, đừng chạy vòng lặp vô tận
-      if (++tries > 40) clearInterval(timer);
-    }, 250);
+  const overlays = blocks.filter((b) => b.placement === "de");
+  const lowest = overlays.reduce(
+    (m, b) => Math.max(m, (b.posYPx ?? 0) + (b.heightPx ?? 180)),
+    0,
+  );
+  const height = Math.max(canvasHeight, flowHeight + 40, lowest + 60);
 
-    return () => clearInterval(timer);
-  }, [assignedBlockId]);
-
-  // Esc thoát khỏi công cụ đang bật
+  // Esc thoát công cụ đang bật
   useEffect(() => {
     if (mode === "none") return;
     function onKey(e: KeyboardEvent) {
@@ -111,12 +103,27 @@ export default function StudyView({
     return () => window.removeEventListener("keydown", onKey);
   }, [mode]);
 
-  // ───────── Ghi chú: tạo, sửa, xóa ─────────
+  // Vào từ danh sách bài được giao thì cuộn tới đúng ô đó
+  useEffect(() => {
+    if (assignedBlockId == null) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      const el = document.getElementById(`block-${assignedBlockId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        clearInterval(t);
+        return;
+      }
+      if (++tries > 30) clearInterval(t);
+    }, 200);
+    return () => clearInterval(t);
+  }, [assignedBlockId]);
+
+  // ───────── Ghi chú ─────────
 
   const createAnnotation = useCallback(
     async (
       kind: "note" | "highlight",
-      pageNumber: number,
       anchor: AnnotationAnchor,
       colorValue?: string,
     ) => {
@@ -125,28 +132,23 @@ export default function StudyView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bookId,
-          pageNumber,
+          tocEntryId: current.id,
           kind,
           anchor,
           color: colorValue ?? null,
         }),
       });
       if (!res.ok) return;
-
       const data = await res.json();
-      const created: AnnotationDto = data.annotation;
-      setAnnotations((prevList) => [...prevList, created]);
-
-      // Ghi chú vừa đặt thì mở sẵn ô nhập cho nó — đặt chấm xong ai cũng
-      // muốn viết ngay, không ai muốn đi tìm ô nhập ở cột bên.
-      if (kind === "note") setFocusNoteId(created.id);
+      setAnnotations((prev) => [...prev, data.annotation]);
+      if (kind === "note") setFocusNoteId(data.annotation.id);
     },
-    [bookId],
+    [bookId, current.id],
   );
 
   const updateBody = useCallback(async (id: number, body: string) => {
-    setAnnotations((prevList) =>
-      prevList.map((a) => (a.id === id ? { ...a, body } : a)),
+    setAnnotations((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, body } : a)),
     );
     await fetch(`/api/annotations/${id}`, {
       method: "PATCH",
@@ -156,281 +158,121 @@ export default function StudyView({
   }, []);
 
   const removeAnnotation = useCallback(async (id: number) => {
-    setAnnotations((prevList) => prevList.filter((a) => a.id !== id));
+    setAnnotations((prev) => prev.filter((a) => a.id !== id));
     await fetch(`/api/annotations/${id}`, { method: "DELETE" });
   }, []);
 
-  /** Cuộn tới chấm đỏ hoặc vệt bôi và nháy sáng nó. */
   const jumpTo = useCallback((id: number) => {
     const el = document.getElementById(`annot-${id}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.add("cp-annot-flash");
-    window.setTimeout(() => el.classList.remove("cp-annot-flash"), 1600);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.classList.add("cp-annot-flash");
+    window.setTimeout(() => el?.classList.remove("cp-annot-flash"), 1200);
   }, []);
 
-  // ───────── Vẽ trang ─────────
-
-  /** Những dải đã bị cắt bỏ khỏi một trang — không vẽ, hai phần tự nối liền. */
-  const cutsForPage = (page: number) =>
-    cuts.filter((c) => c.pageNumber === page);
-
-  /**
-   * Ô này có đang được làm ở chế độ được giao không.
-   *
-   * Chỉ ĐÚNG MỘT ô trong cả trang được tính là bài giao — ô mà học viên vừa
-   * bấm vào từ danh sách. Các ô khác trên cùng trang vẫn là luyện tập tự do,
-   * dù chúng cũng từng được giao: mở lượt cho những ô học viên chỉ vô tình
-   * cuộn ngang qua là tính oan một lần làm.
-   */
-  const assignedIdFor = (blockId: number) =>
-    assignedBlockId != null && blockId === assignedBlockId ? assignedItemId : null;
-
-  /** Ô kiểu "chèn" cắt đôi trang tại đúng chỗ admin đã đặt. */
-  const splitsForPage = (page: number): SplitItem[] =>
-    blocks
-      .filter((b) => b.placement === "chen" && b.anchorPage === page)
-      .map((b) => ({
-        key: b.id,
-        atPct: b.posYPct ?? 50,
-        node: (
-          <div className="bg-white px-4 py-2">
-            {/* Bề rộng do admin đặt. Ảnh bên trong rộng 100% của ô nên co
-                giãn theo, không cần chỉnh riêng. */}
-            <div
-              className={b.heightPx ? "cp-scroll overflow-y-auto" : ""}
-              style={{
-                width: `${b.widthPct ?? 100}%`,
-                height: b.heightPx ?? undefined,
-              }}
-            >
-              <BlockView block={b} assignedItemId={assignedIdFor(b.id)} />
-            </div>
-          </div>
-        ),
-      }));
-
-  const renderSegmentOverlay = (
-    page: number,
-    segFrom: number,
-    segTo: number,
-    isLastOfPage: boolean,
-  ) => {
-    const segHeight = Math.max(0.01, segTo - segFrom);
-    const pageCuts = cutsForPage(page);
-
-    /** Vị trí trên trang gốc → vị trí trong lát cắt này, theo phần trăm. */
-    const toLocal = (yPct: number) => ((yPct - segFrom) / segHeight) * 100;
-
-    /** Thứ gì thuộc về lát cắt này. */
-    const inSegment = (yPct: number) => {
-      const y = snapOutOfCuts(yPct, pageCuts);
-      return y >= segFrom && (y < segTo || isLastOfPage);
+  /** Toạ độ chuột → (phần trăm ngang, điểm ảnh dọc) trong trang. */
+  function readPoint(clientX: number, clientY: number) {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return {
+      xPct: Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)),
+      yPx: Math.max(0, Math.round(clientY - rect.top)),
     };
+  }
 
-    const overlays = blocks.filter(
-      (b) =>
-        b.placement === "de" &&
-        b.anchorPage === page &&
-        inSegment(b.posYPct ?? 0),
-    );
+  function onLayerClick(e: React.MouseEvent) {
+    if (mode !== "note") return;
+    const p = readPoint(e.clientX, e.clientY);
+    createAnnotation("note", { xPct: p.xPct, yPx: p.yPx });
+    setMode("none");
+  }
 
-    const here = annotations.filter(
-      (a) => a.pageNumber === page && inSegment(a.anchor.yPct),
-    );
+  function startHighlight(e: React.MouseEvent) {
+    if (mode !== "highlight") return;
+    e.preventDefault();
+    const start = readPoint(e.clientX, e.clientY);
+    setDraft({ yPx: start.yPx, x1: start.xPct, x2: start.xPct });
 
-    /**
-     * Quy đổi toạ độ chuột thành phần trăm của TRANG GỐC.
-     *
-     * Chiều dọc phải cộng lại mốc của lát cắt, vì mỗi lát chỉ là một khúc
-     * của trang — lấy thẳng phần trăm trong lát sẽ sai chỗ ngay khi trang
-     * có vết cắt.
-     */
-    const readPoint = (
-      layer: HTMLElement,
-      clientX: number,
-      clientY: number,
-    ) => {
-      const rect = layer.getBoundingClientRect();
-      const localX = ((clientX - rect.left) / rect.width) * 100;
-      const localY = ((clientY - rect.top) / rect.height) * 100;
-      return {
-        xPct: Math.max(0, Math.min(100, localX)),
-        yPct: Math.max(
-          0,
-          Math.min(100, segFrom + (localY / 100) * segHeight),
-        ),
-      };
-    };
-
-    function startHighlight(e: React.MouseEvent<HTMLDivElement>) {
-      e.preventDefault();
-      const layer = e.currentTarget;
-      const start = readPoint(layer, e.clientX, e.clientY);
-      setDraft({ page, yPct: start.yPct, x1: start.xPct, x2: start.xPct });
-
-      function move(ev: MouseEvent) {
-        const p = readPoint(layer, ev.clientX, ev.clientY);
-        setDraft((d) => (d ? { ...d, x2: p.xPct } : d));
-      }
-
-      function up(ev: MouseEvent) {
-        document.removeEventListener("mousemove", move);
-        document.removeEventListener("mouseup", up);
-
-        const p = readPoint(layer, ev.clientX, ev.clientY);
-        const x1 = Math.min(start.xPct, p.xPct);
-        const x2 = Math.max(start.xPct, p.xPct);
-        setDraft(null);
-
-        // Kéo quá ngắn thì coi như bấm nhầm
-        if (x2 - x1 < MIN_HIGHLIGHT_WIDTH_PCT) return;
-
-        createAnnotation(
-          "highlight",
-          page,
-          {
-            xPct: x1,
-            yPct: Math.max(0, start.yPct - HIGHLIGHT_THICKNESS_PCT / 2),
-            widthPct: x2 - x1,
-            heightPct: HIGHLIGHT_THICKNESS_PCT,
-          },
-          color,
-        );
-      }
-
-      document.addEventListener("mousemove", move);
-      document.addEventListener("mouseup", up);
+    function move(ev: MouseEvent) {
+      const p = readPoint(ev.clientX, ev.clientY);
+      setDraft((d) => (d ? { ...d, x2: p.xPct } : d));
     }
 
-    const draftHere =
-      draft && draft.page === page && inSegment(draft.yPct) ? draft : null;
-
-    return (
-      <>
-        {/* Vệt bôi nằm DƯỚI ô bài tập, để không che mất câu hỏi */}
-        {here
-          .filter((a) => a.kind === "highlight")
-          .map((a) => (
-            <div
-              key={a.id}
-              id={`annot-${a.id}`}
-              className="group/hl absolute z-[5] rounded-sm"
-              style={{
-                left: `${a.anchor.xPct}%`,
-                top: `${toLocal(snapOutOfCuts(a.anchor.yPct, pageCuts))}%`,
-                width: `${a.anchor.widthPct ?? 10}%`,
-                height: `${((a.anchor.heightPct ?? HIGHLIGHT_THICKNESS_PCT) / segHeight) * 100}%`,
-                background: a.color ?? "#ffe680",
-                mixBlendMode: "multiply",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => removeAnnotation(a.id)}
-                title="Xóa vệt bôi này"
-                className="absolute -right-2 -top-2 hidden h-4 w-4 items-center justify-center rounded-full bg-[var(--cp-danger)] text-[10px] leading-none text-white group-hover/hl:flex"
-              >
-                ×
-              </button>
-            </div>
-          ))}
-
-        {draftHere && (
-          <div
-            className="pointer-events-none absolute z-[5] rounded-sm opacity-70"
-            style={{
-              left: `${Math.min(draftHere.x1, draftHere.x2)}%`,
-              top: `${toLocal(draftHere.yPct - HIGHLIGHT_THICKNESS_PCT / 2)}%`,
-              width: `${Math.abs(draftHere.x2 - draftHere.x1)}%`,
-              height: `${(HIGHLIGHT_THICKNESS_PCT / segHeight) * 100}%`,
-              background: color,
-            }}
-          />
-        )}
-
-        {/* Ô bài tập */}
-        {overlays.map((b) => {
-          const widthPct = b.widthPct ?? 60;
-          const y = snapOutOfCuts(b.posYPct ?? 10, pageCuts);
-          return (
-            <div
-              key={b.id}
-              data-overlay-block="1"
-              className={
-                "absolute z-10 " +
-                (b.heightPx ? "cp-scroll overflow-y-auto" : "")
-              }
-              style={{
-                left: `${Math.min(b.posXPct ?? 10, Math.max(0, 100 - widthPct))}%`,
-                top: `${toLocal(y)}%`,
-                width: `${widthPct}%`,
-                height: b.heightPx ?? undefined,
-              }}
-            >
-              <BlockView block={b} assignedItemId={assignedIdFor(b.id)} />
-            </div>
-          );
-        })}
-
-        {/* Chấm đỏ ghi chú nằm TRÊN cùng, để lúc nào cũng bấm được */}
-        {here
-          .filter((a) => a.kind === "note")
-          .map((a) => {
-            const order =
-              annotations.filter((x) => x.kind === "note").indexOf(a) + 1;
-            return (
-              <button
-                key={a.id}
-                id={`annot-${a.id}`}
-                type="button"
-                onClick={() => jumpTo(a.id)}
-                title={a.body || "Ghi chú"}
-                className="absolute z-20 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--cp-danger)] text-[10px] font-semibold text-white shadow ring-2 ring-white"
-                style={{
-                  left: `${a.anchor.xPct}%`,
-                  top: `${toLocal(snapOutOfCuts(a.anchor.yPct, pageCuts))}%`,
-                }}
-              >
-                {order}
-              </button>
+    function up() {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+      setDraft((d) => {
+        if (d) {
+          const left = Math.min(d.x1, d.x2);
+          const width = Math.abs(d.x2 - d.x1);
+          // Kéo quá ngắn thì coi như bấm nhầm
+          if (width >= MIN_HIGHLIGHT_WIDTH_PCT) {
+            createAnnotation(
+              "highlight",
+              {
+                xPct: left,
+                yPx: d.yPx,
+                widthPct: width,
+                heightPx: HIGHLIGHT_THICKNESS_PX,
+              },
+              color,
             );
-          })}
+          }
+        }
+        return null;
+      });
+      setMode("none");
+    }
 
-        {/* Lớp bắt chuột khi đang bật công cụ. Nằm trên cùng để không bấm
-            nhầm vào ô bài tập trong lúc đánh dấu. */}
-        {mode !== "none" && (
-          <div
-            className="absolute inset-0 z-30 cursor-crosshair"
-            onMouseDown={mode === "highlight" ? startHighlight : undefined}
-            onClick={
-              mode === "note"
-                ? (e) => {
-                    const p = readPoint(e.currentTarget, e.clientX, e.clientY);
-                    createAnnotation("note", page, p);
-                  }
-                : undefined
-            }
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+  }
+
+  const blockById = new Map(blocks.map((b) => [b.id, b]));
+
+  const renderExercise = (blockId: number) => {
+    const b = blockById.get(blockId);
+    if (!b) return null;
+    return (
+      <div
+        id={`block-${b.id}`}
+        style={{
+          // Ô chèn dùng bề rộng admin đã đặt; ô đè đã có bề rộng ở khung ngoài
+          width: b.placement === "chen" ? `${b.widthPct ?? 100}%` : undefined,
+          height: b.heightPx ?? undefined,
+        }}
+        className={b.heightPx ? "cp-scroll overflow-y-auto" : undefined}
+      >
+        <BlockTextScope
+          fontKey={b.fontKey}
+          fontSize={b.fontSize}
+          textColor={b.textColor}
+          textAlign={b.textAlign}
+          textFlags={b.textFlags}
+        >
+          <BlockView
+            block={b}
+            assignedItemId={b.id === assignedBlockId ? assignedItemId : null}
           />
-        )}
-      </>
+        </BlockTextScope>
+      </div>
     );
   };
 
   return (
     <div className="flex min-h-0 flex-1">
-      {/* Canh chừng admin sửa hay xóa giáo trình trong lúc học viên đang học */}
-      <StaleNotice bookId={bookId} tocEntryId={current.id} />
+      <StaleNotice
+        bookId={bookId}
+        tocEntryId={current.id}
+        baseline={watchSig}
+      />
 
       {/* ───────── Cột trái: mục lục ───────── */}
       <aside className="cp-scroll cp-panel w-[260px] shrink-0 overflow-y-auto border-r border-[var(--cp-border)] p-4">
         <h2 className="mb-3 text-sm font-semibold">Mục lục</h2>
-
         <ul className="text-sm">
-          {tree.map((node) => (
+          {tree.map((n) => (
             <TocBranch
-              key={node.id}
-              node={node}
+              key={n.id}
+              node={n}
               bookId={bookId}
               currentId={current.id}
               depth={0}
@@ -439,48 +281,140 @@ export default function StudyView({
         </ul>
       </aside>
 
-      {/* ───────── Cột giữa: ô giáo trình ───────── */}
-      <section className="cp-scroll min-w-0 flex-1 overflow-y-auto px-8 py-6">
-        <div className="mx-auto max-w-[860px]">
-          <PdfPageFlow
-            pdfUrl={pdfUrl}
-            pageFrom={current.pageFrom}
-            pageTo={current.pageTo}
-            splitsForPage={splitsForPage}
-            cutsForPage={cutsForPage}
-            renderSegmentOverlay={renderSegmentOverlay}
-          />
+      {/* ───────── Cột giữa: trang giáo trình ───────── */}
+      <section className="cp-scroll min-w-0 flex-1 overflow-y-auto px-4 py-6">
+        <div className="mx-auto w-full" style={{ maxWidth: PAGE_WIDTH_PX }}>
+          <div
+            ref={canvasRef}
+            className="relative rounded-lg border border-[var(--cp-border)] bg-white shadow-sm"
+            style={{ height }}
+          >
+            {/* Vệt màu admin bôi sẵn trong giáo trình */}
+            <PageMarks marks={content.marks} />
 
-          {/* Chuyển đầu mục */}
-          <div className="mt-8 flex items-center justify-between gap-4 border-t border-[var(--cp-border)] pt-5">
-            {prev ? (
-              <Link
-                href={`/books/${bookId}/study?toc=${prev.id}`}
-                className="cp-btn cp-btn-ghost max-w-[45%] text-sm"
+            <div ref={flowRef} className="px-8 py-6">
+              <PageRender content={content} renderExercise={renderExercise} />
+            </div>
+
+            {/* Ô bài tập kiểu đè */}
+            {overlays.map((b) => (
+              <div
+                key={b.id}
+                className="absolute z-10"
+                style={{
+                  left: `${b.posXPct ?? 10}%`,
+                  top: b.posYPx ?? 80,
+                  width: `${b.widthPct ?? 60}%`,
+                  height: b.heightPx ?? undefined,
+                }}
               >
-                <span className="mr-1">‹</span>
-                <span className="truncate">{prev.title}</span>
-              </Link>
-            ) : (
-              <span />
+                {renderExercise(b.id)}
+              </div>
+            ))}
+
+            {/* Vệt bôi nằm dưới chữ */}
+            {annotations
+              .filter((a) => a.kind === "highlight")
+              .map((a) => (
+                <div
+                  key={a.id}
+                  id={`annot-${a.id}`}
+                  className="group/hl absolute z-[5]"
+                  style={{
+                    left: `${a.anchor.xPct}%`,
+                    top: a.anchor.yPx,
+                    width: `${a.anchor.widthPct ?? 10}%`,
+                    height: a.anchor.heightPx ?? HIGHLIGHT_THICKNESS_PX,
+                    background: a.color ?? HIGHLIGHT_COLORS[0].value,
+                    mixBlendMode: "multiply",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => removeAnnotation(a.id)}
+                    title="Xóa vệt bôi"
+                    className="absolute -right-2 -top-2 hidden h-4 w-4 items-center justify-center rounded-full bg-[var(--cp-danger)] text-[10px] text-white group-hover/hl:flex"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+
+            {/* Vệt đang kéo dở */}
+            {draft && (
+              <div
+                className="pointer-events-none absolute z-[5]"
+                style={{
+                  left: `${Math.min(draft.x1, draft.x2)}%`,
+                  top: draft.yPx,
+                  width: `${Math.abs(draft.x2 - draft.x1)}%`,
+                  height: HIGHLIGHT_THICKNESS_PX,
+                  background: color,
+                  mixBlendMode: "multiply",
+                  opacity: 0.7,
+                }}
+              />
             )}
 
-            {next ? (
-              <Link
-                href={`/books/${bookId}/study?toc=${next.id}`}
-                className="cp-btn cp-btn-ghost max-w-[45%] text-sm"
-              >
-                <span className="truncate">{next.title}</span>
-                <span className="ml-1">›</span>
-              </Link>
-            ) : (
-              <span />
+            {/* Chấm đỏ ghi chú nằm trên cùng */}
+            {annotations
+              .filter((a) => a.kind === "note")
+              .map((a, i) => (
+                <button
+                  key={a.id}
+                  id={`annot-${a.id}`}
+                  type="button"
+                  onClick={() => jumpTo(a.id)}
+                  title="Ghi chú"
+                  className="absolute z-20 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--cp-danger)] text-[10px] font-semibold text-white shadow"
+                  style={{ left: `${a.anchor.xPct}%`, top: a.anchor.yPx }}
+                >
+                  {i + 1}
+                </button>
+              ))}
+
+            {/* Lớp bắt chuột khi đang bật công cụ */}
+            {mode !== "none" && (
+              <div
+                onClick={onLayerClick}
+                onMouseDown={startHighlight}
+                className="absolute inset-0 z-30 cursor-crosshair"
+              />
             )}
           </div>
         </div>
+
+        {/* Chuyển đầu mục */}
+        <div className="mx-auto mt-8 flex w-full items-center justify-between gap-4 border-t border-[var(--cp-border)] pt-5"
+          style={{ maxWidth: PAGE_WIDTH_PX }}
+        >
+          {prev ? (
+            <Link
+              href={`/books/${bookId}/study?toc=${prev.id}`}
+              className="cp-btn cp-btn-ghost max-w-[45%] text-sm"
+            >
+              <span className="mr-1">‹</span>
+              <span className="truncate">{prev.title}</span>
+            </Link>
+          ) : (
+            <span />
+          )}
+
+          {next ? (
+            <Link
+              href={`/books/${bookId}/study?toc=${next.id}`}
+              className="cp-btn cp-btn-ghost max-w-[45%] text-sm"
+            >
+              <span className="truncate">{next.title}</span>
+              <span className="ml-1">›</span>
+            </Link>
+          ) : (
+            <span />
+          )}
+        </div>
       </section>
 
-      {/* ───────── Cột phải: công cụ và ghi chú ───────── */}
+      {/* ───────── Cột phải: công cụ ───────── */}
       <aside className="cp-scroll cp-panel flex w-[250px] shrink-0 flex-col overflow-y-auto border-l border-[var(--cp-border)] p-4">
         <AnnotationPanel
           mode={mode}
@@ -507,27 +441,40 @@ export default function StudyView({
   );
 }
 
-/** Một đầu mục và toàn bộ nhánh dưới nó — mục lục sâu tối đa 3 tầng. */
 function TocBranch({
   node,
   bookId,
   currentId,
   depth,
 }: {
-  node: NodeDto;
+  node: TocNode;
   bookId: number;
   currentId: number;
   depth: number;
 }) {
   return (
-    <li className={depth === 0 ? "mb-0.5" : undefined}>
-      <TocLink node={node} bookId={bookId} currentId={currentId} depth={depth} />
+    <li>
+      <Link
+        href={`/books/${bookId}/study?toc=${node.id}`}
+        style={{ paddingLeft: 8 + depth * 16 }}
+        className={[
+          "block truncate rounded-md py-1.5 pr-2 transition",
+          node.id === currentId
+            ? "bg-[var(--cp-primary-soft)] font-medium text-[var(--cp-primary)]"
+            : depth === 0
+              ? "hover:bg-[#faf3e3]"
+              : "text-[var(--cp-text-muted)] hover:bg-[#faf3e3]",
+        ].join(" ")}
+      >
+        {node.title}
+      </Link>
+
       {node.children.length > 0 && (
         <ul>
-          {node.children.map((child) => (
+          {node.children.map((c) => (
             <TocBranch
-              key={child.id}
-              node={child}
+              key={c.id}
+              node={c}
               bookId={bookId}
               currentId={currentId}
               depth={depth + 1}
@@ -536,51 +483,5 @@ function TocBranch({
         </ul>
       )}
     </li>
-  );
-}
-
-function TocLink({
-  node,
-  bookId,
-  currentId,
-  depth,
-}: {
-  node: NodeDto;
-  bookId: number;
-  currentId: number;
-  depth: number;
-}) {
-  const openable =
-    node.pageCount > 0 || node.children.some((c) => c.pageCount > 0);
-  const active = node.id === currentId;
-
-  if (!openable) {
-    return (
-      <div
-        className="truncate px-2 py-1.5 text-[#c9b791]"
-        style={{ paddingLeft: 8 + depth * 16 }}
-      >
-        {node.title}
-      </div>
-    );
-  }
-
-  return (
-    <Link
-      href={`/books/${bookId}/study?toc=${node.id}`}
-      style={{ paddingLeft: 8 + depth * 16 }}
-      className={[
-        "block truncate rounded-md py-1.5 pr-2 transition",
-        active
-          ? "bg-[var(--cp-primary-soft)] font-medium text-[var(--cp-primary)]"
-          : depth === 0
-            ? "font-medium hover:bg-[#faf3e3]"
-            : depth === 1
-              ? "hover:bg-[#faf3e3]"
-              : "text-[var(--cp-text-muted)] hover:bg-[#faf3e3]",
-      ].join(" ")}
-    >
-      {node.title}
-    </Link>
   );
 }

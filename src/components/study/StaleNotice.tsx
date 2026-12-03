@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 /** Hỏi lại máy chủ mấy giây một lần. */
 const POLL_MS = 8_000;
@@ -21,8 +21,14 @@ interface WatchResponse {
  * hình học viên là tấm ảnh chụp lúc tải, nó không tự biết mình đã cũ — học
  * viên cứ làm tiếp rồi bấm chấm điểm vào một đề bài không còn tồn tại.
  *
- * Cách xử lý: cứ vài giây hỏi máy chủ một chuỗi dấu vân tay của trang. Khác
- * chuỗi ban đầu là chặn màn hình lại.
+ * Cách xử lý: cứ vài giây hỏi máy chủ một chuỗi dấu vân tay của trang, so với
+ * dấu vân tay của CHÍNH TRANG ĐANG HIỂN THỊ. Khác nhau là chặn màn hình lại.
+ *
+ * MỐC SO SÁNH ĐẾN TỪ MÁY CHỦ, KHÔNG TỰ ĐOÁN LẤY. Bản trước lấy luôn kết quả
+ * lần hỏi đầu tiên làm mốc, và đó là chỗ hỏng: học viên chuyển sang bài khác
+ * thì trang không tải lại toàn bộ, mốc cũ của bài cũ vẫn nằm nguyên trong bộ
+ * nhớ, nên bài mới vừa mở đã bị kết luận là "đã đổi". Bây giờ mốc là thuộc
+ * tính baseline do máy chủ tính lúc dựng trang, đổi bài thì mốc đổi theo.
  *
  * HAI TÌNH HUỐNG, HAI LỐI THOÁT KHÁC NHAU:
  *
@@ -38,15 +44,21 @@ interface WatchResponse {
 export default function StaleNotice({
   bookId,
   tocEntryId,
+  baseline,
 }: {
   bookId: number;
   tocEntryId: number;
+  /** Dấu vân tay của trang lúc máy chủ dựng ra nó — xem pageSignature.ts */
+  baseline: string;
 }) {
   const [stale, setStale] = useState<StaleKind | null>(null);
-  const baselineRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+
+    // Đổi bài (hoặc đổi giáo trình) là bắt đầu lại từ đầu: mốc mới, và gỡ
+    // luôn cửa sổ báo cũ nếu còn treo trên màn hình.
+    setStale(null);
 
     async function check() {
       try {
@@ -69,13 +81,14 @@ export default function StaleNotice({
           return;
         }
 
-        // Lần đầu chỉ ghi lại mốc, chưa so gì cả
-        if (baselineRef.current === null) {
-          baselineRef.current = data.sig;
-          return;
+        if (data.sig !== baseline) {
+          // In ra để còn tra được khi có người báo "tự nhiên hiện cửa sổ".
+          // Hai chuỗi này nói ngay là trang đổi thật hay lỗi so sánh.
+          console.warn(
+            `[bài học] nội dung đã đổi\n  lúc mở : ${baseline}\n  bây giờ: ${data.sig}`,
+          );
+          setStale("changed");
         }
-
-        if (data.sig !== baselineRef.current) setStale("changed");
       } catch {
         // Mất mạng thì im lặng, lần sau hỏi lại. Không dựng cảnh báo lên chỉ
         // vì một lần gọi hỏng — mạng chập chờn là chuyện thường.
@@ -89,7 +102,7 @@ export default function StaleNotice({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [bookId, tocEntryId]);
+  }, [bookId, tocEntryId, baseline]);
 
   if (!stale) return null;
 

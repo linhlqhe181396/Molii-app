@@ -3,16 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import BlockView from "@/components/blocks/BlockView";
-import PdfPageFlow, { type SplitItem } from "@/components/pdf/PdfPageFlow";
-import { snapOutOfCuts } from "@/components/pdf/cutRanges";
+import BlockTextScope from "@/components/page/BlockTextScope";
+import PageRender, { PAGE_WIDTH_PX, PageMarks } from "@/components/page/PageRender";
+import { parsePage, type PageContent } from "@/lib/pageContent";
 import { BLOCK_TYPE_NAMES, type BlockDto, type BlockType } from "@/lib/types";
 
 interface NodeDto {
   id: number;
   title: string;
-  pageFrom: number | null;
-  pageTo: number | null;
-  pageCount: number;
+  hasContent: boolean;
   children: NodeDto[];
 }
 
@@ -27,10 +26,9 @@ interface Props {
   classNameText: string;
   bookId: number;
   bookTitle: string;
-  pdfUrl: string;
+  pages: Record<number, { contentJson: string | null; canvasHeight: number }>;
   tree: NodeDto[];
   /** Những dải admin đã cắt bỏ khỏi trang */
-  cuts: { pageNumber: number; fromPct: number; toPct: number }[];
   /** Ô bài tập của cả giáo trình, gom theo đầu mục */
   blocksByEntry: Record<number, BlockDto[]>;
   initialEntryId: number | null;
@@ -63,21 +61,9 @@ function findNode(tree: NodeDto[], id: number): NodeDto | null {
   return null;
 }
 
-function firstWithPages(tree: NodeDto[]): NodeDto | null {
-  for (const n of tree) {
-    if (n.pageCount > 0) return n;
-    const found = firstWithPages(n.children);
-    if (found) return found;
-  }
-  return null;
-}
-
 function resolveOpen(tree: NodeDto[], id: number | null): NodeDto | null {
   if (id == null) return null;
-  const node = findNode(tree, id);
-  if (!node) return null;
-  if (node.pageCount > 0) return node;
-  return firstWithPages(node.children);
+  return findNode(tree, id);
 }
 
 export default function AssignEditor({
@@ -85,9 +71,8 @@ export default function AssignEditor({
   classNameText,
   bookId,
   bookTitle,
-  pdfUrl,
+  pages,
   tree,
-  cuts,
   blocksByEntry,
   initialEntryId,
   students,
@@ -253,68 +238,34 @@ export default function AssignEditor({
   // ───────── Ô bài tập vẽ chồng lên trang giáo trình ─────────
 
   const frameFor = (b: BlockDto) => (
-    <PickFrame
-      block={b}
-      group={groupOfBlock.get(b.id)}
-      selected={checked.has(b.id)}
-      onToggle={() => toggleBlock(b.id)}
-    />
+    // Bọc BlockTextScope để màn giao bài hiện đúng phông, cỡ, màu chữ admin
+    // đã đặt cho ô — giáo viên chọn bài nhìn thấy đúng cái học viên sẽ thấy.
+    <BlockTextScope
+      fontKey={b.fontKey}
+      fontSize={b.fontSize}
+      textColor={b.textColor}
+      textAlign={b.textAlign}
+      textFlags={b.textFlags}
+    >
+      <PickFrame
+        block={b}
+        group={groupOfBlock.get(b.id)}
+        selected={checked.has(b.id)}
+        onToggle={() => toggleBlock(b.id)}
+      />
+    </BlockTextScope>
   );
 
-  const cutsForPage = (page: number) =>
-    cuts.filter((c) => c.pageNumber === page);
-
-  /** Ô kiểu "chèn" cắt đôi trang tại đúng chỗ admin đã đặt. */
-  const splitsForPage = (page: number): SplitItem[] =>
-    blocks
-      .filter((b) => b.placement === "chen" && b.anchorPage === page)
-      .map((b) => ({
-        key: b.id,
-        atPct: b.posYPct ?? 50,
-        node: (
-          <div className="bg-white px-4 py-2">
-            {/* Bề rộng do admin đặt. Ảnh bên trong rộng 100% của ô nên co
-                giãn theo, không cần chỉnh riêng. */}
-            <div style={{ width: `${b.widthPct ?? 100}%` }}>{frameFor(b)}</div>
-          </div>
-        ),
-      }));
-
-  /** Ô kiểu "đè" nằm trên trang, định vị theo phần trăm. */
-  const renderSegmentOverlay = (
-    page: number,
-    segFrom: number,
-    segTo: number,
-    isLastOfPage: boolean,
-  ) => {
-    const segHeight = Math.max(0.01, segTo - segFrom);
-    const pageCuts = cutsForPage(page);
-
-    return blocks
-      .filter((b) => {
-        if (b.placement !== "de" || b.anchorPage !== page) return false;
-        const y = snapOutOfCuts(b.posYPct ?? 0, pageCuts);
-        return y >= segFrom && (y < segTo || isLastOfPage);
-      })
-      .map((b) => {
-        const widthPct = b.widthPct ?? 60;
-        const y = snapOutOfCuts(b.posYPct ?? 10, pageCuts);
-        return (
-          <div
-            key={b.id}
-            data-overlay-block="1"
-            className="absolute z-10"
-            style={{
-              left: `${Math.min(b.posXPct ?? 10, Math.max(0, 100 - widthPct))}%`,
-              top: `${((y - segFrom) / segHeight) * 100}%`,
-              width: `${widthPct}%`,
-            }}
-          >
-            {frameFor(b)}
-          </div>
-        );
-      });
+  /** Bản tra theo mã, cho những ô nằm trong dòng chảy nội dung. */
+  const frameForId = (blockId: number) => {
+    const b = blocks.find((x) => x.id === blockId);
+    return b ? frameFor(b) : null;
   };
+
+  const pageData = current ? pages[current.id] : undefined;
+  const content: PageContent = parsePage(pageData?.contentJson);
+
+  const overlays = blocks.filter((b) => b.placement === "de");
 
   const assignableHere = blocks.filter((b) => isAssignable(b.blockType));
 
@@ -339,8 +290,8 @@ export default function AssignEditor({
       </aside>
 
       {/* ═════════ Cột giữa: trang giáo trình ═════════ */}
-      <section className="cp-scroll min-w-0 flex-1 overflow-y-auto px-8 py-6">
-        <div className="mx-auto max-w-[860px]">
+      <section className="cp-scroll min-w-0 flex-1 overflow-y-auto px-4 py-6">
+        <div className="mx-auto w-full" style={{ maxWidth: PAGE_WIDTH_PX }}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h1 className="truncate text-lg font-semibold">
@@ -363,17 +314,37 @@ export default function AssignEditor({
           </div>
 
           {current ? (
-            <PdfPageFlow
-              pdfUrl={pdfUrl}
-              pageFrom={current.pageFrom!}
-              pageTo={current.pageTo!}
-              splitsForPage={splitsForPage}
-              cutsForPage={cutsForPage}
-              renderSegmentOverlay={renderSegmentOverlay}
-            />
+            <div
+              className="relative mx-auto w-full rounded-lg border border-[var(--cp-border)] bg-white shadow-sm"
+              style={{
+                maxWidth: PAGE_WIDTH_PX,
+                minHeight: pageData?.canvasHeight ?? 900,
+              }}
+            >
+              <PageMarks marks={content.marks} />
+
+              <div className="px-8 py-6">
+                <PageRender content={content} renderExercise={frameForId} />
+              </div>
+
+              {overlays.map((b) => (
+                <div
+                  key={b.id}
+                  className="absolute z-10"
+                  style={{
+                    left: `${b.posXPct ?? 10}%`,
+                    top: b.posYPx ?? 80,
+                    width: `${b.widthPct ?? 60}%`,
+                    height: b.heightPx ?? undefined,
+                  }}
+                >
+                  {frameFor(b)}
+                </div>
+              ))}
+            </div>
           ) : (
             <div className="cp-card px-5 py-10 text-center text-sm text-[var(--cp-text-muted)]">
-              Giáo trình này chưa có đầu mục nào có trang.
+              Giáo trình này chưa có đầu mục nào.
             </div>
           )}
         </div>
@@ -758,7 +729,7 @@ function TocButton({
   onPick: (id: number) => void;
 }) {
   const openable =
-    node.pageCount > 0 || node.children.some((c) => c.pageCount > 0);
+    true;
   const active = node.id === activeId;
   const c = counts.get(node.id);
 

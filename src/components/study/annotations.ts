@@ -10,17 +10,19 @@
 export type AnnotationKind = "note" | "highlight";
 
 export interface AnnotationAnchor {
+  /** Ngang: phần trăm bề rộng trang */
   xPct: number;
-  yPct: number;
+  /** Dọc: điểm ảnh tính từ mép trên trang */
+  yPx: number;
   /** Chỉ có ở vệt bôi */
   widthPct?: number;
-  heightPct?: number;
+  heightPx?: number;
 }
 
 export interface AnnotationDto {
   id: number;
   kind: AnnotationKind;
-  pageNumber: number;
+  tocEntryId: number;
   anchor: AnnotationAnchor;
   body: string | null;
   color: string | null;
@@ -36,8 +38,8 @@ export const HIGHLIGHT_COLORS = [
   { value: "#e2ccff", label: "Tím" },
 ];
 
-/** Độ dày mặc định của một nét bôi, tính theo phần trăm chiều cao trang. */
-export const HIGHLIGHT_THICKNESS_PCT = 2.4;
+/** Độ dày mặc định của một nét bôi, tính bằng điểm ảnh. */
+export const HIGHLIGHT_THICKNESS_PX = 22;
 
 /** Bôi ngắn hơn mức này thì coi như bấm nhầm, không lưu. */
 export const MIN_HIGHLIGHT_WIDTH_PCT = 1.5;

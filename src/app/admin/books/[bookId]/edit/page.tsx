@@ -2,36 +2,10 @@ import AppHeader from "@/components/AppHeader";
 import BookMissing from "@/components/BookMissing";
 import { lookupAdminBook } from "@/lib/adminBook";
 import { requireAdmin } from "@/lib/auth";
-import { ROLE_LABELS } from "@/lib/roles";
 import { db } from "@/lib/db";
-import { getPageOwners, getTocTree } from "@/lib/toc";
-import { fileUrl } from "@/lib/upload";
-import TocEditor from "./TocEditor";
-
-/**
- * Đọc các vết cắt của một giáo trình.
- *
- * Bọc try/catch vì bảng vết cắt là bảng mới: máy nào chưa chạy
- * `npx prisma db push` thì db.pageCut chưa tồn tại, và chỉ vì thiếu vài vết
- * cắt mà cả màn hình sửa giáo trình không mở được thì quá đắt. Thiếu thì coi
- * như chưa cắt gì, còn lý do thật thì ghi ra cửa sổ chạy máy chủ.
- */
-async function loadCuts(bookId: number) {
-  try {
-    return await db.pageCut.findMany({
-      where: { bookId },
-      orderBy: [{ pageNumber: "asc" }, { fromPct: "asc" }],
-      select: { id: true, pageNumber: true, fromPct: true, toPct: true },
-    });
-  } catch (e) {
-    console.error(
-      "[admin/edit] Không đọc được bảng vết cắt. Nếu đây là lần đầu sau khi " +
-        "cập nhật mã nguồn, hãy chạy: npx prisma db push && npx prisma generate\n",
-      e,
-    );
-    return [];
-  }
-}
+import { ROLE_LABELS } from "@/lib/roles";
+import { firstReadableEntry, getTocTree } from "@/lib/toc";
+import BookEditor from "./BookEditor";
 
 export default async function EditBookPage({
   params,
@@ -57,16 +31,13 @@ export default async function EditBookPage({
   const id = found.id;
 
   const book = await db.book.findUniqueOrThrow({ where: { id } });
+  const tree = await getTocTree(id);
 
-  const [tree, owners, cuts] = await Promise.all([
-    getTocTree(id),
-    getPageOwners(id),
-    loadCuts(id),
-  ]);
-
-  // Bấm vào một đầu mục ở trang thông tin sách sẽ mở thẳng đúng đầu mục đó
+  // Mở thẳng đầu mục được yêu cầu, không có thì mở đầu mục đầu tiên
   const requested = toc ? Number(toc) : NaN;
-  const initialSelectedId = Number.isInteger(requested) ? requested : null;
+  const initialEntryId = Number.isInteger(requested)
+    ? requested
+    : (firstReadableEntry(tree)?.id ?? null);
 
   return (
     <div className="flex h-screen flex-col">
@@ -74,21 +45,22 @@ export default async function EditBookPage({
         trail={[
           { label: "home", href: "/admin" },
           { label: book.title, href: `/admin/books/${book.id}` },
-          { label: "Sửa giáo trình" },
+          { label: "Soạn giáo trình" },
         ]}
         username={session.username}
         roleLabel={ROLE_LABELS[session.role]}
       />
 
-      <TocEditor
+      <BookEditor
         bookId={book.id}
-        bookTitle={book.title}
-        pageCount={book.pageCount}
-        pdfUrl={fileUrl(book.pdfPath)}
+        initialInfo={{
+          title: book.title,
+          lessonCount: book.lessonCount,
+          // Ô nhập kiểu ngày của trình duyệt chỉ nhận đúng dạng yyyy-mm-dd
+          createdAt: book.createdAt.toISOString().slice(0, 10),
+        }}
         initialTree={tree}
-        initialOwners={owners}
-        initialCuts={cuts}
-        initialSelectedId={initialSelectedId}
+        initialEntryId={initialEntryId}
       />
     </div>
   );

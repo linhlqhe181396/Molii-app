@@ -28,7 +28,7 @@ export async function getBlocksForEntry(
 ): Promise<BlockDto[]> {
   const rows = await db.exerciseBlock.findMany({
     where: { tocEntryId },
-    orderBy: [{ anchorPage: "asc" }, { flowOrder: "asc" }, { id: "asc" }],
+    orderBy: { id: "asc" },
   });
 
   return rows.map((r) => toDto(r, includeAnswers));
@@ -39,12 +39,15 @@ type BlockRow = {
   blockType: number;
   heading: string | null;
   placement: string;
-  anchorPage: number;
-  flowOrder: number | null;
   posXPct: number | null;
-  posYPct: number | null;
+  posYPx: number | null;
   widthPct: number | null;
   heightPx: number | null;
+  fontKey: string | null;
+  fontSize: number | null;
+  textColor: string | null;
+  textAlign: string | null;
+  textFlags: string | null;
   contentJson: string;
   answerKeyJson: string | null;
 };
@@ -61,12 +64,15 @@ export function toDto(row: BlockRow, includeAnswers: boolean): BlockDto {
     blockType,
     heading: row.heading,
     placement: row.placement as Placement,
-    anchorPage: row.anchorPage,
-    flowOrder: row.flowOrder,
     posXPct: row.posXPct,
-    posYPct: row.posYPct,
+    posYPx: row.posYPx,
     widthPct: row.widthPct,
     heightPx: row.heightPx,
+    fontKey: row.fontKey,
+    fontSize: row.fontSize,
+    textColor: row.textColor,
+    textAlign: row.textAlign,
+    textFlags: row.textFlags,
     content,
   };
 
@@ -86,10 +92,8 @@ export async function createBlock(input: {
   tocEntryId: number;
   blockType: BlockType;
   placement: Placement;
-  anchorPage: number;
-  flowOrder?: number | null;
   posXPct?: number | null;
-  posYPct?: number | null;
+  posYPx?: number | null;
   widthPct?: number | null;
 }): Promise<number> {
   const content = emptyContent(input.blockType);
@@ -101,28 +105,15 @@ export async function createBlock(input: {
       tocEntryId: input.tocEntryId,
       blockType: input.blockType,
       placement: input.placement,
-      anchorPage: input.anchorPage,
-      flowOrder: input.flowOrder ?? null,
-      posXPct: input.posXPct ?? null,
-      posYPct: input.posYPct ?? null,
-      widthPct: input.widthPct ?? null,
+      // Chỉ ô ĐÈ mới có toạ độ. Ô CHÈN nằm trong dòng chảy nội dung, vị trí
+      // của nó do chính trang quyết định.
+      posXPct: input.placement === "de" ? (input.posXPct ?? 10) : null,
+      posYPx: input.placement === "de" ? (input.posYPx ?? 80) : null,
+      widthPct: input.widthPct ?? (input.placement === "de" ? 60 : 100),
       contentJson: stringifyJson(content),
       answerKeyJson: answerKey === null ? null : stringifyJson(answerKey),
     },
   });
 
   return created.id;
-}
-
-/** Số thứ tự tiếp theo cho ô bài tập chèn sau một trang. */
-export async function nextFlowOrder(
-  tocEntryId: number,
-  anchorPage: number,
-): Promise<number> {
-  const last = await db.exerciseBlock.findFirst({
-    where: { tocEntryId, anchorPage, placement: "chen" },
-    orderBy: { flowOrder: "desc" },
-    select: { flowOrder: true },
-  });
-  return (last?.flowOrder ?? -1) + 1;
 }

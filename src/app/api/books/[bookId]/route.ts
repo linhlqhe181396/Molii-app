@@ -1,4 +1,3 @@
-import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getApiAdmin } from "@/lib/auth";
@@ -13,6 +12,8 @@ const UpdateSchema = z.object({
   isbn: z.string().trim().max(50).nullable().optional(),
   lessonCount: z.number().int().min(0).max(9999).nullable().optional(),
   publishedAt: z.string().nullable().optional(),
+  /** Ngày thêm giáo trình — cho admin sửa lại nếu nhập liệu muộn hơn thực tế */
+  createdAt: z.string().nullable().optional(),
 });
 
 /** Sửa thông tin sách. KHÔNG cho phép thay file PDF gốc (quy tắc số 10). */
@@ -36,7 +37,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Dữ liệu không hợp lệ" }, { status: 400 });
   }
 
-  const { publishedAt, ...rest } = parsed.data;
+  const { publishedAt, createdAt, ...rest } = parsed.data;
 
   await db.book.update({
     where: { id },
@@ -45,6 +46,9 @@ export async function PATCH(
       ...(publishedAt !== undefined
         ? { publishedAt: publishedAt ? new Date(publishedAt) : null }
         : {}),
+      // Bỏ trống thì giữ nguyên ngày cũ, không đặt về null — cột này không
+      // cho phép null và cũng không có lý do gì để xóa.
+      ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
     },
   });
 
@@ -81,7 +85,7 @@ export async function DELETE(
 
   const book = await db.book.findUnique({
     where: { id },
-    select: { id: true, pdfPath: true },
+    select: { id: true, folder: true },
   });
   if (!book) {
     return NextResponse.json(
@@ -105,7 +109,7 @@ export async function DELETE(
   // Xóa file sau cùng. Nếu ngược lại, xóa file xong mà ghi cơ sở dữ liệu
   // hỏng thì còn lại một giáo trình trỏ vào file không tồn tại.
   try {
-    await deleteUploadedFolder(path.posix.dirname(book.pdfPath));
+    await deleteUploadedFolder(book.folder);
   } catch (e) {
     console.error("[DELETE /api/books] Không xóa được thư mục file:", e);
   }
